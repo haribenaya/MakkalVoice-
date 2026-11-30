@@ -47,6 +47,9 @@ import { LocationPinpointPicker } from "./LocationPinpointPicker";
 
 export interface ComplaintFieldErrors {
   complaint?: boolean;
+  state?: boolean;
+  district?: boolean;
+  pincode?: boolean;
   name?: boolean;
   contact?: boolean;
 }
@@ -518,18 +521,31 @@ export function ComplaintForm({
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label
-                htmlFor="state-select"
-                className="block text-sm font-medium text-slate-800"
-              >
-                {t.stateLabel}
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="state-select"
+                  className="block text-sm font-medium text-slate-800"
+                >
+                  {t.stateLabel}{" "}
+                  <span className="text-red-600" aria-hidden="true">*</span>
+                </label>
+                <span className="text-[11px] font-semibold text-red-700">
+                  {it.mandatoryTag}
+                </span>
+              </div>
               <select
                 id="state-select"
+                required
+                aria-required="true"
+                aria-invalid={Boolean(fieldErrors?.state)}
                 value={form.state}
                 onChange={(e) => handleStateChange(e.target.value)}
                 disabled={busy}
-                className="mt-1.5 w-full h-12 px-3.5 text-base sm:text-sm text-slate-900 bg-white border border-slate-300/90 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600/15 focus:border-blue-600"
+                className={`mt-1.5 w-full h-12 px-3.5 text-base sm:text-sm text-slate-900 bg-white border rounded-xl focus:outline-none focus:ring-2 transition-colors ${
+                  fieldErrors?.state
+                    ? "border-red-400 bg-red-50/30 focus:border-red-500 focus:ring-red-500/15"
+                    : "border-slate-300/90 focus:border-blue-600 focus:ring-blue-600/15"
+                }`}
               >
                 <option value="">{t.selectState}</option>
                 {INDIAN_STATES_AND_UTS.map((stateName) => (
@@ -538,23 +554,41 @@ export function ComplaintForm({
                   </option>
                 ))}
               </select>
+              {fieldErrors?.state && (
+                <p className="mt-1.5 text-xs font-medium text-red-700">
+                  {t.selectState}
+                </p>
+              )}
             </div>
 
             <div>
-              <label
-                htmlFor="district-select"
-                className="block text-sm font-medium text-slate-800"
-              >
-                {t.districtLabel}
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="district-select"
+                  className="block text-sm font-medium text-slate-800"
+                >
+                  {t.districtLabel}{" "}
+                  <span className="text-red-600" aria-hidden="true">*</span>
+                </label>
+                <span className="text-[11px] font-semibold text-red-700">
+                  {it.mandatoryTag}
+                </span>
+              </div>
               {districtsForState.length > 0 ? (
                 <>
                   <select
                     id="district-select"
+                    required
+                    aria-required="true"
+                    aria-invalid={Boolean(fieldErrors?.district)}
                     value={form.district}
                     onChange={(e) => onChange("district", e.target.value)}
                     disabled={busy}
-                    className="mt-1.5 w-full h-12 px-3.5 text-base sm:text-sm text-slate-900 bg-white border border-slate-300/90 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600/15 focus:border-blue-600"
+                    className={`mt-1.5 w-full h-12 px-3.5 text-base sm:text-sm text-slate-900 bg-white border rounded-xl focus:outline-none focus:ring-2 transition-colors ${
+                      fieldErrors?.district
+                        ? "border-red-400 bg-red-50/30 focus:border-red-500 focus:ring-red-500/15"
+                        : "border-slate-300/90 focus:border-blue-600 focus:ring-blue-600/15"
+                    }`}
                   >
                     <option value="">{t.selectDistrict}</option>
                     {districtsForState.map((d) => (
@@ -566,12 +600,18 @@ export function ComplaintForm({
                   </select>
                   {form.district === "__other__" && (
                     <input
+                      id="custom-district-input"
                       type="text"
+                      aria-invalid={Boolean(fieldErrors?.district)}
                       value={form.customDistrict}
                       onChange={(e) => onChange("customDistrict", e.target.value)}
                       disabled={busy}
                       placeholder={t.enterDistrictPlaceholder}
-                      className="mt-2 w-full h-11 px-3.5 text-base sm:text-sm text-slate-900 bg-white border border-slate-300/90 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600/15 focus:border-blue-600"
+                      className={`mt-2 w-full h-11 px-3.5 text-base sm:text-sm text-slate-900 bg-white border rounded-xl focus:outline-none focus:ring-2 transition-colors ${
+                        fieldErrors?.district
+                          ? "border-red-400 bg-red-50/30 focus:border-red-500 focus:ring-red-500/15"
+                          : "border-slate-300/90 focus:border-blue-600 focus:ring-blue-600/15"
+                      }`}
                     />
                   )}
                 </>
@@ -579,12 +619,24 @@ export function ComplaintForm({
                 <input
                   id="district-select"
                   type="text"
+                  required
+                  aria-required="true"
+                  aria-invalid={Boolean(fieldErrors?.district)}
                   value={form.district === "__other__" ? form.customDistrict : form.district}
                   onChange={(e) => onChange("district", e.target.value)}
                   disabled={busy}
                   placeholder={form.state ? t.enterDistrictPlaceholder : t.selectStateFirst}
-                  className="mt-1.5 w-full h-12 px-3.5 text-base sm:text-sm text-slate-900 bg-white border border-slate-300/90 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600/15 focus:border-blue-600"
+                  className={`mt-1.5 w-full h-12 px-3.5 text-base sm:text-sm text-slate-900 bg-white border rounded-xl focus:outline-none focus:ring-2 transition-colors ${
+                    fieldErrors?.district
+                      ? "border-red-400 bg-red-50/30 focus:border-red-500 focus:ring-red-500/15"
+                      : "border-slate-300/90 focus:border-blue-600 focus:ring-blue-600/15"
+                  }`}
                 />
+              )}
+              {fieldErrors?.district && (
+                <p className="mt-1.5 text-xs font-medium text-red-700">
+                  {t.selectDistrict}
+                </p>
               )}
             </div>
           </div>
@@ -643,13 +695,23 @@ export function ComplaintForm({
                   type="text"
                   inputMode="numeric"
                   maxLength={6}
+                  aria-invalid={Boolean(fieldErrors?.pincode)}
                   value={form.pincode}
                   onChange={(e) => onChange("pincode", e.target.value.replace(/\D/g, "").slice(0, 6))}
                   disabled={busy}
                   placeholder={st.pincodePlaceholder}
-                  className="w-full h-12 ps-10 pe-3.5 text-base sm:text-sm font-mono tabular-nums text-slate-900 bg-white border border-slate-300/90 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600/15 focus:border-blue-600"
+                  className={`w-full h-12 ps-10 pe-3.5 text-base sm:text-sm font-mono tabular-nums text-slate-900 bg-white border rounded-xl focus:outline-none focus:ring-2 transition-colors ${
+                    fieldErrors?.pincode
+                      ? "border-red-400 bg-red-50/30 focus:border-red-500 focus:ring-red-500/15"
+                      : "border-slate-300/90 focus:border-blue-600 focus:ring-blue-600/15"
+                  }`}
                 />
               </div>
+              {fieldErrors?.pincode && (
+                <p className="mt-1.5 text-xs font-medium text-red-700">
+                  {st.pincodePlaceholder}
+                </p>
+              )}
             </div>
           </div>
         </div>

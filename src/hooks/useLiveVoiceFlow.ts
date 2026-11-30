@@ -158,6 +158,8 @@ export function useLiveVoiceFlow({
   const isClosingRef = useRef<boolean>(false);
   const demoModeRef = useRef<boolean>(false);
   const demoRecognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const demoRestartTimerRef = useRef<number | null>(null);
+  const startDemoRecognitionRef = useRef<((langName: string) => void) | null>(null);
   const assistantTurnEndedRef = useRef<boolean>(false);
 
   const onIntakeUpdateRef = useRef(onIntakeUpdate);
@@ -244,22 +246,28 @@ export function useLiveVoiceFlow({
     if (role === "assistant") {
       assistantTurnEndedRef.current = false;
     } else {
-      // User started speaking, so any next assistant utterance is naturally a new turn
       assistantTurnEndedRef.current = false;
     }
+
+    const fixSpacing = (raw: string) =>
+      raw
+        .replace(/([.!?।॥,:;])([^\s.!?।॥,:;"'”’)\]\d])/gu, "$1 $2")
+        .replace(/ {2,}/g, " ");
 
     setTranscripts((prev) => {
       const last = prev[prev.length - 1];
       if (!startsNewTurn && last && last.role === role) {
-        const joined = `${last.text}${normalizedChunk}`
-          .replace(/([.!?।॥])([^\s.!?।॥"'”’)\]\d])/gu, "$1 $2")
-          .replace(/ {2,}/g, " ");
-        return [...prev.slice(0, -1), { ...last, text: joined }];
+        const needsJoinSpace =
+          last.text.length > 0 &&
+          normalizedChunk.length > 0 &&
+          /[.!?।॥,:;]$/.test(last.text) &&
+          !/^\s/.test(normalizedChunk);
+        const rawJoined = needsJoinSpace
+          ? `${last.text} ${normalizedChunk}`
+          : `${last.text}${normalizedChunk}`;
+        return [...prev.slice(0, -1), { ...last, text: fixSpacing(rawJoined) }];
       }
-      const freshText = normalizedChunk
-        .trimStart()
-        .replace(/([.!?।॥])([^\s.!?।॥"'”’)\]\d])/gu, "$1 $2")
-        .replace(/ {2,}/g, " ");
+      const freshText = fixSpacing(normalizedChunk.trimStart());
       return [
         ...prev.slice(-28),
         {
@@ -343,6 +351,11 @@ export function useLiveVoiceFlow({
     setMicPaused(false);
     micPausedRef.current = false;
     demoModeRef.current = false;
+    startDemoRecognitionRef.current = null;
+    if (demoRestartTimerRef.current !== null) {
+      window.clearTimeout(demoRestartTimerRef.current);
+      demoRestartTimerRef.current = null;
+    }
     if (demoRecognitionRef.current) {
       try {
         demoRecognitionRef.current.onresult = null;
@@ -467,44 +480,92 @@ export function useLiveVoiceFlow({
             message?: string;
           };
 
+          const startDemoRecognition = (langName: string) => {
+            if (isClosingRef.current || !demoModeRef.current || micPausedRef.current) return;
+            const Ctor = getSpeechRecognitionConstructor();
+            if (!Ctor) return;
+
+            if (demoRestartTimerRef.current !== null) {
+              window.clearTimeout(demoRestartTimerRef.current);
+              demoRestartTimerRef.current = null;
+            }
+            if (demoRecognitionRef.current) {
+              try {
+                demoRecognitionRef.current.onresult = null;
+                demoRecognitionRef.current.onerror = null;
+                demoRecognitionRef.current.onend = null;
+                demoRecognitionRef.current.abort();
+              } catch {
+                // Ignore stop race
+              }
+              demoRecognitionRef.current = null;
+            }
+
+            try {
+              const rec = new Ctor();
+              const targetLocale = LANGUAGE_LOCALE_MAP[langName] ?? "en-IN";
+              rec.lang = targetLocale;
+              rec.continuous = true;
+              rec.interimResults = false;
+
+              rec.onresult = (ev) => {
+                if (isClosingRef.current || micPausedRef.current) return;
+                for (let i = ev.resultIndex; i < ev.results.length; i += 1) {
+                  if (ev.results[i].isFinal) {
+                    const spoken = ev.results[i][0]?.transcript?.trim();
+                    if (spoken && wsRef.current?.readyState === WebSocket.OPEN) {
+                      wsRef.current.send(JSON.stringify({ type: "text", text: spoken }));
+                    }
+                  }
+                }
+              };
+
+              rec.onerror = (errEv) => {
+                const errCode = (errEv as { error?: string })?.error;
+                if (errCode === "audio-capture" && mediaStreamRef.current) {
+                  // Release background AudioContext stream so Web SpeechRecognition holds exclusive Windows mic access
+                  try {
+                    processorRef.current?.disconnect();
+                    sourceNodeRef.current?.disconnect();
+                    silentGainRef.current?.disconnect();
+                    mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+                    mediaStreamRef.current = null;
+                    void inputAudioCtxRef.current?.close().catch(() => {});
+                    inputAudioCtxRef.current = null;
+                  } catch {
+                    // Ignore cleanup race
+                  }
+                }
+              };
+
+              rec.onend = () => {
+                if (
+                  !isClosingRef.current &&
+                  demoModeRef.current &&
+                  !micPausedRef.current &&
+                  demoRecognitionRef.current === rec
+                ) {
+                  demoRestartTimerRef.current = window.setTimeout(() => {
+                    if (!isClosingRef.current && demoModeRef.current && !micPausedRef.current) {
+                      startDemoRecognition(detectedLangRef.current || hintLanguage);
+                    }
+                  }, 160);
+                }
+              };
+
+              rec.start();
+              demoRecognitionRef.current = rec;
+            } catch {
+              // Browser speech recognition optional
+            }
+          };
+          startDemoRecognitionRef.current = startDemoRecognition;
+
           if (msg.type === "ready") {
             demoModeRef.current = Boolean(msg.demoMode);
             setStatus(micPausedRef.current ? "paused" : "listening");
             if (demoModeRef.current) {
-              const Ctor = getSpeechRecognitionConstructor();
-              if (Ctor) {
-                try {
-                  const rec = new Ctor();
-                  rec.lang = LANGUAGE_LOCALE_MAP[hintLanguage] ?? "en-IN";
-                  rec.continuous = true;
-                  rec.interimResults = false;
-                  rec.onresult = (ev) => {
-                    if (isClosingRef.current || micPausedRef.current) return;
-                    for (let i = ev.resultIndex; i < ev.results.length; i += 1) {
-                      if (ev.results[i].isFinal) {
-                        const spoken = ev.results[i][0]?.transcript?.trim();
-                        if (spoken && wsRef.current?.readyState === WebSocket.OPEN) {
-                          wsRef.current.send(JSON.stringify({ type: "text", text: spoken }));
-                        }
-                      }
-                    }
-                  };
-                  rec.onerror = () => {};
-                  rec.onend = () => {
-                    if (!isClosingRef.current && demoModeRef.current && !micPausedRef.current) {
-                      try {
-                        rec.start();
-                      } catch {
-                        // Ignore restart timing errors
-                      }
-                    }
-                  };
-                  rec.start();
-                  demoRecognitionRef.current = rec;
-                } catch {
-                  // Browser speech recognition optional
-                }
-              }
+              startDemoRecognition(detectedLangRef.current || hintLanguage);
             }
           } else if (msg.type === "audio" && typeof msg.data === "string") {
             schedulePcm24kPlayback(msg.data);
@@ -542,8 +603,12 @@ export function useLiveVoiceFlow({
           } else if (msg.type === "intake_update" && msg.data && typeof msg.data === "object") {
             const patch = msg.data as LiveIntakePatch;
             if (patch.detectedSpokenLanguage) {
+              const prevLang = detectedLangRef.current;
               detectedLangRef.current = patch.detectedSpokenLanguage;
               setDetectedSpokenLanguage(patch.detectedSpokenLanguage);
+              if (demoModeRef.current && prevLang !== patch.detectedSpokenLanguage) {
+                startDemoRecognition(patch.detectedSpokenLanguage);
+              }
             }
             onIntakeUpdateRef.current(patch);
           } else if (msg.type === "voice_command" && msg.callId && msg.name) {
@@ -723,11 +788,39 @@ export function useLiveVoiceFlow({
     setMicPaused(nextPaused);
     if (nextPaused) {
       setMicLevel(0);
+      if (demoRecognitionRef.current) {
+        try {
+          demoRecognitionRef.current.onend = null;
+          demoRecognitionRef.current.abort();
+        } catch {
+          // Ignore
+        }
+        demoRecognitionRef.current = null;
+      }
       if (statusRef.current === "listening") {
         setStatus("paused");
       }
-    } else if (statusRef.current === "paused") {
-      setStatus("listening");
+    } else {
+      if (demoModeRef.current) {
+        startDemoRecognitionRef.current?.(detectedLangRef.current || hintLanguage);
+      }
+      if (statusRef.current === "paused") {
+        setStatus("listening");
+      }
+    }
+  }, [hintLanguage]);
+
+  const setSpokenLanguage = useCallback((lang: string) => {
+    const trimmed = lang.trim();
+    if (!trimmed) return;
+    detectedLangRef.current = trimmed;
+    setDetectedSpokenLanguage(trimmed);
+    onIntakeUpdateRef.current({ detectedSpokenLanguage: trimmed });
+    if (demoModeRef.current) {
+      startDemoRecognitionRef.current?.(trimmed);
+    }
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: "set_language", language: trimmed }));
     }
   }, []);
 
@@ -757,6 +850,7 @@ export function useLiveVoiceFlow({
     startSession,
     stopSession,
     toggleMicPause,
+    setSpokenLanguage,
     sendTextTurn,
   };
 }

@@ -572,12 +572,15 @@ async function startServer() {
 
   // Health check endpoint
   app.get("/api/health", (_req, res) => {
+    const geminiReady = hasGeminiApiKey();
+    const whisperReady = Boolean(process.env.WHISPER_API_KEY?.trim());
     res.json({
       app: "MakkalVoice API",
       status: "running",
-      provider: hasGeminiApiKey() ? "Gemini" : "Local Demo Fallback",
+      provider: geminiReady ? "Gemini" : "Local Demo Fallback",
       model: MODEL_NAME,
-      demoFallbackActive: !hasGeminiApiKey(),
+      demoFallbackActive: !geminiReady,
+      serverTranscriptionAvailable: geminiReady || whisperReady,
     });
   });
 
@@ -1202,6 +1205,109 @@ async function startServer() {
         }
       }
 
+      // Tier 2.5: Free Zero-Key OpenStreetMap Nominatim Responsible Office Search (Real addresses, coordinates & Maps directions at $0 cost)
+      try {
+        const osmQueries = [
+          [descriptor.searchRole, district || town, state].filter(Boolean).join(", "),
+          [descriptor.backupOfficeLabel, district, state].filter(Boolean).join(", "),
+        ].filter(Boolean);
+
+        const osmOffices: Array<{
+          id: string;
+          name: string;
+          address: string;
+          lat: number;
+          lng: number;
+          distanceKm?: number;
+          mapsUri: string;
+          directionsUri: string;
+          source: "osm_nominatim";
+        }> = [];
+        const seenOsm = new Set<string>();
+
+        for (const qText of osmQueries) {
+          if (osmOffices.length >= 4) break;
+          const osmUrl = new URL("https://nominatim.openstreetmap.org/search");
+          osmUrl.searchParams.set("format", "jsonv2");
+          osmUrl.searchParams.set("q", `${qText}, India`);
+          osmUrl.searchParams.set("countrycodes", "in");
+          osmUrl.searchParams.set("addressdetails", "1");
+          osmUrl.searchParams.set("limit", "4");
+          if (hasCoords) {
+            const delta = 0.22;
+            osmUrl.searchParams.set(
+              "viewbox",
+              `${(rawLng - delta).toFixed(4)},${(rawLat + delta).toFixed(4)},${(rawLng + delta).toFixed(4)},${(rawLat - delta).toFixed(4)}`,
+            );
+          }
+
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 4500);
+          try {
+            const nomRes = await fetch(osmUrl.toString(), {
+              headers: {
+                "User-Agent": "MakkalVoice-CivicAssist/1.0 (+https://pgportal.gov.in)",
+                Accept: "application/json",
+              },
+              signal: controller.signal,
+            });
+            if (!nomRes.ok) continue;
+            const nomList = (await nomRes.json()) as Array<{
+              place_id?: number;
+              name?: string;
+              display_name?: string;
+              lat?: string;
+              lon?: string;
+            }>;
+            for (const item of Array.isArray(nomList) ? nomList : []) {
+              const pLat = Number(item.lat);
+              const pLng = Number(item.lon);
+              if (!Number.isFinite(pLat) || !Number.isFinite(pLng)) continue;
+              const dedupKey = `${pLat.toFixed(4)},${pLng.toFixed(4)}`;
+              if (seenOsm.has(dedupKey)) continue;
+              seenOsm.add(dedupKey);
+              const name =
+                cleanText(item.name || item.display_name?.split(",")[0] || "", 120) ||
+                descriptor.departmentLabel;
+              const address = cleanText(item.display_name || "", 220) || locationLabel;
+              const distanceKm = hasCoords ? haversineDistanceKm(rawLat, rawLng, pLat, pLng) : undefined;
+              osmOffices.push({
+                id: `osm-${item.place_id ?? osmOffices.length + 1}`,
+                name,
+                address,
+                lat: pLat,
+                lng: pLng,
+                ...(distanceKm !== undefined ? { distanceKm } : {}),
+                mapsUri: `https://www.google.com/maps/search/?api=1&query=${pLat},${pLng}`,
+                directionsUri: `https://www.google.com/maps/dir/?api=1&destination=${pLat},${pLng}`,
+                source: "osm_nominatim",
+              });
+              if (osmOffices.length >= 4) break;
+            }
+          } finally {
+            clearTimeout(timer);
+          }
+        }
+
+        if (osmOffices.length > 0) {
+          if (hasCoords) {
+            osmOffices.sort((a, b) => (a.distanceKm ?? 999) - (b.distanceKm ?? 999));
+          }
+          const payload = {
+            queryUsed,
+            departmentLabel: descriptor.departmentLabel,
+            locationLabel,
+            offices: osmOffices,
+            source: "osm_nominatim" as const,
+          };
+          setCachedAiResponse(cacheKey, payload);
+          res.json(payload);
+          return;
+        }
+      } catch (osmErr) {
+        console.warn("[/api/nearby-offices] OSM Nominatim fallback:", (osmErr as Error)?.message);
+      }
+
       // Tier 3: Honest Zero-Key / Fallback Live Google Maps Search & Directions Links (Zero hallucination)
       const primaryQuery = [descriptor.searchRole, town || street, district, state].filter(Boolean).join(", ");
       const backupQuery = [descriptor.backupOfficeLabel, district, state].filter(Boolean).join(", ");
@@ -1666,6 +1772,11 @@ async function startServer() {
             state: cleanText(body.state, 100),
             district: cleanText(body.district, 100),
             town: cleanText(body.town, 120),
+            street: cleanText(body.street, 200),
+            pincode: cleanText(body.pincode, 12),
+            referenceNumber: cleanText(body.referenceNumber, 80),
+            previousTicketId,
+            mode,
             answersCount: answers.length,
             askedQuestions,
           }),
@@ -1798,6 +1909,11 @@ async function startServer() {
               state: cleanText(b.state, 100),
               district: cleanText(b.district, 100),
               town: cleanText(b.town, 120),
+              street: cleanText(b.street, 200),
+              pincode: cleanText(b.pincode, 12),
+              referenceNumber: cleanText(b.referenceNumber, 80),
+              previousTicketId: cleanText(b.previousTicketId, 100),
+              mode: normalizeSubmissionMode(b.mode),
               answersCount: ans.length,
               askedQuestions: sanitizeQuestionList(b.askedQuestions, ans),
             }),
@@ -1843,6 +1959,8 @@ async function startServer() {
       if (!hasGeminiApiKey()) {
         const mode = normalizeSubmissionMode(body.mode);
         const previousTicketId = cleanText(body.previousTicketId, 100);
+        const gpsLat = typeof body.gpsLat === "number" && Number.isFinite(body.gpsLat) ? body.gpsLat : undefined;
+        const gpsLng = typeof body.gpsLng === "number" && Number.isFinite(body.gpsLng) ? body.gpsLng : undefined;
         res.json(
           demoGenerateComplaintDraft({
             mode,
@@ -1854,6 +1972,8 @@ async function startServer() {
             town,
             street,
             pincode,
+            gpsLat,
+            gpsLng,
             referenceNumber,
             answers,
             draftLanguage,
@@ -2100,6 +2220,8 @@ async function startServer() {
         const complaintText = cleanMultilineText(b.complaint, 2500);
         if (complaintText.length >= 6) {
           const lang = cleanText(b.language, 40) || "English";
+          const gpsLat = typeof b.gpsLat === "number" && Number.isFinite(b.gpsLat) ? b.gpsLat : undefined;
+          const gpsLng = typeof b.gpsLng === "number" && Number.isFinite(b.gpsLng) ? b.gpsLng : undefined;
           res.json(
             demoGenerateComplaintDraft({
               mode: normalizeSubmissionMode(b.mode),
@@ -2111,6 +2233,8 @@ async function startServer() {
               town: cleanText(b.town, 120),
               street: cleanText(b.street, 200),
               pincode: cleanText(b.pincode, 12),
+              gpsLat,
+              gpsLng,
               referenceNumber: cleanText(b.referenceNumber, 80),
               answers: sanitizeAnswers(b.answers),
               draftLanguage: cleanText(b.draftLanguage, 40) || "English",
@@ -2406,6 +2530,7 @@ async function startServer() {
         res.json({
           reply: demoPortalAssistantReply({
             message,
+            uiLanguage,
             portalName,
             portalUrl,
             portalHelpline,

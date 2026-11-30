@@ -205,7 +205,9 @@ export function NearbyOfficesSection({
       ? ns.sourcePlacesBadge
       : data?.source === "gemini_maps"
         ? ns.sourceGeminiBadge
-        : ns.sourceSearchBadge;
+        : data?.source === "osm_nominatim"
+          ? ns.sourceOsmBadge
+          : ns.sourceSearchBadge;
 
   return (
     <section
@@ -457,7 +459,7 @@ export function NearbyOfficesSection({
 
           <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
             <span>{sourceBadge}</span>
-            <span>{ns.googleMapsAttribution}</span>
+            {data?.source !== "osm_nominatim" ? <span>{ns.googleMapsAttribution}</span> : <span>OpenStreetMap</span>}
           </div>
         </div>
       )}

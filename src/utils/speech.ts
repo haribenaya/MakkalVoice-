@@ -129,15 +129,30 @@ function speakWithBrowserFallback(
       utterance.voice = prefixMatch;
     }
 
+    let settled = false;
+    const settle = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(safetyTimer);
+      if (generation === activePlaybackGeneration) onEnd?.();
+    };
+    const safetyTimer = window.setTimeout(
+      settle,
+      Math.min(45_000, Math.max(6000, text.length * 95)),
+    );
+
     utterance.onstart = () => {
       if (generation === activePlaybackGeneration) onStart?.();
     };
     utterance.onend = () => {
-      if (generation === activePlaybackGeneration) onEnd?.();
+      settle();
     };
     utterance.onerror = (event) => {
-      if (generation !== activePlaybackGeneration) return;
-      onEnd?.();
+      if (generation !== activePlaybackGeneration) {
+        window.clearTimeout(safetyTimer);
+        return;
+      }
+      settle();
       const code = (event as SpeechSynthesisErrorEvent)?.error;
       if (code === "canceled" || code === "interrupted") {
         return;

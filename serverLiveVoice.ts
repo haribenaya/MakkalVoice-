@@ -394,8 +394,8 @@ function buildLiveVoiceSystemInstruction(hintLanguage: string): string {
     "",
     "CRITICAL RULE #1 — CALM SPEAKING PACE, CLEAR WORD SEPARATION & NATURAL PAUSES:",
     "- Speak at a calm, unhurried, gentle conversational pace so every citizen (including elders) understands effortlessly.",
-    "- Articulate EVERY word distinctly with a natural pause between phrases, a clear pause after commas, and a distinct full breath pause between sentences.",
-    "- NEVER rush, swallow syllables, or join two sentences together continuously without pausing.",
+    "- Articulate EVERY word distinctly with a natural brief pause between phrases, a clear pause after commas, and a distinct full breath pause between sentences so words never run together.",
+    "- NEVER rush, swallow syllables, or join two sentences together continuously without pausing. Include clean spacing in output transcriptions.",
     "- Keep each spoken turn concise (1 to 2 short, clearly spaced sentences).",
     "",
     "CRITICAL RULE #2 — PURE NATIVE VOCABULARY & RESPECTFUL REGIONAL VOICE (NO ENGLISH MIXING):",
@@ -798,6 +798,27 @@ export function attachLiveVoiceWebSocket(
               turns: [{ role: "user", parts: [{ text: msg.text.trim().slice(0, 600) }] }],
               turnComplete: true,
             });
+          } else if (msg.type === "set_language") {
+            const targetLang = normalizeSpokenLanguage((msg as { language?: unknown }).language);
+            if (targetLang) {
+              safeSendWs(clientWs, {
+                type: "intake_update",
+                data: { detectedSpokenLanguage: targetLang },
+              });
+              liveSession.sendClientContent({
+                turns: [
+                  {
+                    role: "user",
+                    parts: [
+                      {
+                        text: `[Citizen selected spoken language: ${targetLang}. Switch immediately and speak strictly in pure, natural ${targetLang} from now on, and repeat or continue your current question in ${targetLang}.]`,
+                      },
+                    ],
+                  },
+                ],
+                turnComplete: true,
+              });
+            }
           }
         } catch (err) {
           console.error("[/api/live-voice] client message error:", err);

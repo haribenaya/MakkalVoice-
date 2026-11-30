@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { LANGUAGE_LOCALE_MAP } from "../data/languages";
 import {
   getLocalizedError,
   resolveLocalizedErrorMessage,
 } from "../data/localizedErrors";
 import { requestAudioTranscription } from "../utils/api";
+import {
+  getSpeechRecognitionConstructor,
+  type SpeechRecognitionLike,
+} from "../utils/speech";
 
 export interface UseVoiceRecorderOptions {
   language: string;
@@ -102,18 +107,46 @@ export function deduplicateSpokenText(raw: string): string {
 }
 
 export function isVoiceRecorderSupported(): boolean {
-  return (
+  const hasMedia =
     typeof window !== "undefined" &&
     typeof navigator !== "undefined" &&
     typeof navigator.mediaDevices?.getUserMedia === "function" &&
-    typeof MediaRecorder !== "undefined"
-  );
+    typeof MediaRecorder !== "undefined";
+  return hasMedia || getSpeechRecognitionConstructor() !== null;
+}
+
+let cachedServerTranscriptionAvailable: boolean | null = null;
+
+async function hasServerTranscriptionEngine(): Promise<boolean> {
+  if (cachedServerTranscriptionAvailable !== null) {
+    return cachedServerTranscriptionAvailable;
+  }
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 1400);
+  try {
+    const res = await fetch("/api/health", { signal: controller.signal });
+    if (!res.ok) return true;
+    const data = (await res.json()) as {
+      demoFallbackActive?: boolean;
+      serverTranscriptionAvailable?: boolean;
+    };
+    const available =
+      typeof data.serverTranscriptionAvailable === "boolean"
+        ? data.serverTranscriptionAvailable
+        : !data.demoFallbackActive;
+    cachedServerTranscriptionAvailable = available;
+    return available;
+  } catch {
+    return true;
+  } finally {
+    window.clearTimeout(timeout);
+  }
 }
 
 /**
- * Exclusive Hardware MediaRecorder -> Server-Side AI Audio Transcription hook.
- * Uses strict single-session guards and contiguous audio capture (no timeslice fragmentation)
- * so dictated text is transcribed cleanly once and never duplicated.
+ * Dual-Engine Voice Recorder hook:
+ * - When server Gemini/Whisper transcription is active: records via MediaRecorder with parallel Web Speech live preview.
+ * - When running locally at $0 without API keys: uses exclusive Web SpeechRecognition with zero hardware mic lock contention.
  */
 export function useVoiceRecorder({
   language,
@@ -125,8 +158,14 @@ export function useVoiceRecorder({
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [audioLevel, setAudioLevel] = useState(0);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [liveTranscript, setLiveTranscript] = useState("");
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const finalBrowserTranscriptRef = useRef<string>("");
+  const interimBrowserTranscriptRef = useRef<string>("");
+  const speechStopFlushTimerRef = useRef<number | null>(null);
+  const speechRestartTimerRef = useRef<number | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const cancelledRef = useRef(false);
@@ -147,7 +186,31 @@ export function useVoiceRecorder({
   onErrorRef.current = onError;
   autoStopRef.current = autoStopOnSilence;
 
+  const stopParallelRecognition = useCallback((abortMode: boolean) => {
+    if (speechRestartTimerRef.current !== null) {
+      window.clearTimeout(speechRestartTimerRef.current);
+      speechRestartTimerRef.current = null;
+    }
+    const rec = recognitionRef.current;
+    if (!rec) return;
+    recognitionRef.current = null;
+    try {
+      rec.onresult = null;
+      rec.onerror = null;
+      rec.onend = null;
+      if (abortMode) rec.abort();
+      else rec.stop();
+    } catch {
+      // Ignore already stopped recognition
+    }
+  }, []);
+
   const cleanupAudioHardware = useCallback(() => {
+    stopParallelRecognition(false);
+    if (speechStopFlushTimerRef.current !== null) {
+      window.clearTimeout(speechStopFlushTimerRef.current);
+      speechStopFlushTimerRef.current = null;
+    }
     if (timerRef.current) {
       clearInterval(timerRef.current);
       timerRef.current = null;
@@ -169,11 +232,19 @@ export function useVoiceRecorder({
     setAudioLevel(0);
     setElapsedSeconds(0);
     setIsRecording(false);
-  }, []);
+  }, [stopParallelRecognition]);
 
   const cancelRecording = useCallback(() => {
     cancelledRef.current = true;
     sessionIdRef.current += 1;
+    stopParallelRecognition(true);
+    if (speechStopFlushTimerRef.current !== null) {
+      window.clearTimeout(speechStopFlushTimerRef.current);
+      speechStopFlushTimerRef.current = null;
+    }
+    finalBrowserTranscriptRef.current = "";
+    interimBrowserTranscriptRef.current = "";
+    setLiveTranscript("");
     const rec = mediaRecorderRef.current;
     mediaRecorderRef.current = null;
     if (rec && rec.state !== "inactive") {
@@ -185,7 +256,7 @@ export function useVoiceRecorder({
     }
     chunksRef.current = [];
     cleanupAudioHardware();
-  }, [cleanupAudioHardware]);
+  }, [cleanupAudioHardware, stopParallelRecognition]);
 
   const stopRecording = useCallback(() => {
     cancelledRef.current = false;
@@ -196,9 +267,42 @@ export function useVoiceRecorder({
       } catch {
         cleanupAudioHardware();
       }
-    } else {
-      cleanupAudioHardware();
+      return;
     }
+
+    // Speech-Recognition-only ($0 local fallback) path: give Chrome 200ms to deliver final word result after stop()
+    if (!isRecordingRef.current && !recognitionRef.current) return;
+    isRecordingRef.current = false;
+    if (speechRestartTimerRef.current !== null) {
+      window.clearTimeout(speechRestartTimerRef.current);
+      speechRestartTimerRef.current = null;
+    }
+    try {
+      recognitionRef.current?.stop();
+    } catch {
+      // Ignore already stopped recognition
+    }
+
+    if (speechStopFlushTimerRef.current !== null) {
+      window.clearTimeout(speechStopFlushTimerRef.current);
+    }
+    const activeSid = sessionIdRef.current;
+    speechStopFlushTimerRef.current = window.setTimeout(() => {
+      speechStopFlushTimerRef.current = null;
+      if (cancelledRef.current || sessionIdRef.current !== activeSid) return;
+      const browserText = deduplicateSpokenText(
+        `${finalBrowserTranscriptRef.current} ${interimBrowserTranscriptRef.current}`,
+      );
+      cleanupAudioHardware();
+      finalBrowserTranscriptRef.current = "";
+      interimBrowserTranscriptRef.current = "";
+      setLiveTranscript("");
+      if (browserText) {
+        onTranscriptRef.current(browserText);
+      } else {
+        onErrorRef.current?.(getLocalizedError("MIC_NO_SPEECH", languageRef.current));
+      }
+    }, 200);
   }, [cleanupAudioHardware]);
 
   useEffect(() => {
@@ -220,8 +324,149 @@ export function useVoiceRecorder({
     isStartingRef.current = true;
     cancelledRef.current = false;
     chunksRef.current = [];
+    finalBrowserTranscriptRef.current = "";
+    interimBrowserTranscriptRef.current = "";
+    setLiveTranscript("");
     const currentSessionId = sessionIdRef.current + 1;
     sessionIdRef.current = currentSessionId;
+
+    const SpeechRecCtor = getSpeechRecognitionConstructor();
+    const serverCanTranscribe = await hasServerTranscriptionEngine();
+    if (cancelledRef.current || sessionIdRef.current !== currentSessionId) {
+      isStartingRef.current = false;
+      return;
+    }
+
+    const startBrowserRecognition = (exclusiveBrowserMode: boolean) => {
+      if (!SpeechRecCtor || cancelledRef.current || sessionIdRef.current !== currentSessionId) return;
+      try {
+        const sr = new SpeechRecCtor();
+        sr.lang = LANGUAGE_LOCALE_MAP[languageRef.current] ?? "en-IN";
+        sr.continuous = true;
+        sr.interimResults = true;
+        sr.onresult = (ev) => {
+          if (sessionIdRef.current !== currentSessionId) return;
+          let finals = "";
+          let interims = "";
+          for (let i = 0; i < ev.results.length; i += 1) {
+            const phrase = ev.results[i]?.[0]?.transcript ?? "";
+            if (!phrase) continue;
+            if (ev.results[i].isFinal) {
+              finals += `${phrase} `;
+            } else {
+              interims += `${phrase} `;
+            }
+          }
+          // Accumulate across browser auto-restarts while keeping non-empty latest
+          const trimmedFinals = finals.trim();
+          const trimmedInterims = interims.trim();
+          if (trimmedFinals) {
+            finalBrowserTranscriptRef.current = trimmedFinals;
+          }
+          interimBrowserTranscriptRef.current = trimmedInterims;
+          const preview = `${finalBrowserTranscriptRef.current} ${trimmedInterims}`
+            .replace(/\s+/g, " ")
+            .trim();
+          setLiveTranscript(preview);
+          if (exclusiveBrowserMode && preview) {
+            setAudioLevel(78);
+            window.setTimeout(() => {
+              if (isRecordingRef.current && sessionIdRef.current === currentSessionId) {
+                setAudioLevel(28);
+              }
+            }, 220);
+          }
+        };
+        sr.onerror = (ev) => {
+          const errCode = (ev as { error?: string })?.error;
+          if (!exclusiveBrowserMode || sessionIdRef.current !== currentSessionId) return;
+          if (errCode === "not-allowed" || errCode === "service-not-allowed") {
+            cleanupAudioHardware();
+            onErrorRef.current?.(getLocalizedError("MIC_PERMISSION_DENIED", languageRef.current));
+          } else if (errCode === "audio-capture") {
+            cleanupAudioHardware();
+            onErrorRef.current?.(getLocalizedError("MIC_NOT_FOUND", languageRef.current));
+          }
+        };
+        sr.onend = () => {
+          if (
+            isRecordingRef.current &&
+            !cancelledRef.current &&
+            sessionIdRef.current === currentSessionId &&
+            recognitionRef.current === sr
+          ) {
+            // Preserve previous finalized chunk before starting fresh continuous segment
+            const carried = deduplicateSpokenText(
+              `${finalBrowserTranscriptRef.current} ${interimBrowserTranscriptRef.current}`,
+            );
+            speechRestartTimerRef.current = window.setTimeout(() => {
+              if (
+                isRecordingRef.current &&
+                !cancelledRef.current &&
+                sessionIdRef.current === currentSessionId
+              ) {
+                try {
+                  const nextSr = new SpeechRecCtor();
+                  nextSr.lang = LANGUAGE_LOCALE_MAP[languageRef.current] ?? "en-IN";
+                  nextSr.continuous = true;
+                  nextSr.interimResults = true;
+                  nextSr.onresult = (ev2) => {
+                    if (sessionIdRef.current !== currentSessionId) return;
+                    let f = "";
+                    let inter = "";
+                    for (let i = 0; i < ev2.results.length; i += 1) {
+                      const p = ev2.results[i]?.[0]?.transcript ?? "";
+                      if (!p) continue;
+                      if (ev2.results[i].isFinal) f += `${p} `;
+                      else inter += `${p} `;
+                    }
+                    const combinedFinals = [carried, f.trim()].filter(Boolean).join(" ").trim();
+                    finalBrowserTranscriptRef.current = combinedFinals;
+                    interimBrowserTranscriptRef.current = inter.trim();
+                    setLiveTranscript(
+                      `${combinedFinals} ${inter}`.replace(/\s+/g, " ").trim(),
+                    );
+                  };
+                  nextSr.onerror = sr.onerror;
+                  nextSr.onend = sr.onend;
+                  nextSr.start();
+                  recognitionRef.current = nextSr;
+                } catch {
+                  // Ignore rapid restart restrictions
+                }
+              }
+            }, 140);
+          }
+        };
+        sr.start();
+        recognitionRef.current = sr;
+      } catch {
+        // Optional engine
+      }
+    };
+
+    const hasMediaRecorder =
+      typeof navigator !== "undefined" &&
+      typeof navigator.mediaDevices?.getUserMedia === "function" &&
+      typeof MediaRecorder !== "undefined";
+
+    // Use contention-free exclusive SpeechRecognition when no server transcription key is active OR MediaRecorder is unavailable
+    if ((!serverCanTranscribe || !hasMediaRecorder) && SpeechRecCtor) {
+      startBrowserRecognition(true);
+      isStartingRef.current = false;
+      isRecordingRef.current = true;
+      setIsRecording(true);
+      setAudioLevel(28);
+      setElapsedSeconds(0);
+      const startedAt = Date.now();
+      timerRef.current = setInterval(() => {
+        const secs = Math.floor((Date.now() - startedAt) / 1000);
+        setElapsedSeconds(secs);
+        setAudioLevel((prev) => (prev > 45 ? 64 : 24 + ((secs % 3) * 10)));
+        if (secs >= 60) stopRecording();
+      }, 300);
+      return;
+    }
 
     let stream: MediaStream;
     try {
@@ -253,6 +498,7 @@ export function useVoiceRecorder({
     }
 
     streamRef.current = stream;
+    startBrowserRecognition(false);
 
     // Live sound-level meter
     try {
@@ -337,10 +583,16 @@ export function useVoiceRecorder({
       const wasCancelled = cancelledRef.current;
       const recordedChunks = chunksRef.current;
       const finalMime = recorder.mimeType || mimeType || "audio/webm";
+      const capturedBrowserSpeech = deduplicateSpokenText(
+        `${finalBrowserTranscriptRef.current} ${interimBrowserTranscriptRef.current}`,
+      );
       if (mediaRecorderRef.current === recorder) {
         mediaRecorderRef.current = null;
       }
       chunksRef.current = [];
+      finalBrowserTranscriptRef.current = "";
+      interimBrowserTranscriptRef.current = "";
+      setLiveTranscript("");
       cleanupAudioHardware();
 
       if (isStaleSession || wasCancelled || recordedChunks.length === 0) {
@@ -348,7 +600,7 @@ export function useVoiceRecorder({
       }
 
       const blob = new Blob(recordedChunks, { type: finalMime });
-      if (blob.size < 350) {
+      if (blob.size < 350 && !capturedBrowserSpeech) {
         onErrorRef.current?.(getLocalizedError("MIC_TOO_SHORT", languageRef.current));
         return;
       }
@@ -359,15 +611,20 @@ export function useVoiceRecorder({
         .then((base64) => requestAudioTranscription(base64, finalMime, languageRef.current))
         .then((result) => {
           if (sessionIdRef.current !== currentSessionId) return;
-          const text = deduplicateSpokenText(result.transcript ?? "");
-          if (text) {
-            onTranscriptRef.current(text);
+          const serverText = deduplicateSpokenText(result.transcript ?? "");
+          const chosen = serverText || capturedBrowserSpeech;
+          if (chosen) {
+            onTranscriptRef.current(chosen);
           } else {
             onErrorRef.current?.(getLocalizedError("MIC_NO_SPEECH", languageRef.current));
           }
         })
         .catch((err) => {
           if (sessionIdRef.current !== currentSessionId) return;
+          if (capturedBrowserSpeech) {
+            onTranscriptRef.current(capturedBrowserSpeech);
+            return;
+          }
           onErrorRef.current?.(
             resolveLocalizedErrorMessage(err, languageRef.current, "MIC_TRANSCRIBE_FAILED"),
           );
@@ -379,7 +636,6 @@ export function useVoiceRecorder({
     };
 
     // Start without a short timeslice so the browser produces one clean contiguous audio container
-    // (avoids fragmented WebM cluster timestamps that can cause models to hear segments twice).
     recorder.start();
     isStartingRef.current = false;
     isRecordingRef.current = true;
@@ -402,7 +658,7 @@ export function useVoiceRecorder({
     isTranscribing,
     audioLevel,
     elapsedSeconds,
-    liveTranscript: "",
+    liveTranscript,
     startRecording,
     stopRecording,
     cancelRecording,

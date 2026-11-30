@@ -281,16 +281,32 @@ export function LiveVoiceFlowModal({
             >
               {vf.studioTitle}
             </h2>
-            <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-slate-600">
-              <span className="inline-flex items-center gap-1.5 font-medium text-blue-800">
+            <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-600">
+              <label
+                htmlFor="live-voice-lang-select"
+                className="inline-flex items-center gap-1.5 font-medium text-blue-800"
+              >
                 <Globe className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                {vf.voiceLangLabel}:{" "}
-                <strong className="font-semibold text-slate-950">
-                  {detectedLangObj
-                    ? `${detectedLangObj.nativeLabel} (${detectedLangObj.name})`
-                    : vf.autoDetectingLang}
-                </strong>
-              </span>
+                <span>{vf.voiceLangLabel}:</span>
+                <select
+                  id="live-voice-lang-select"
+                  value={live.detectedSpokenLanguage ?? dashboardLanguage}
+                  onChange={(e) => live.setSpokenLanguage(e.target.value)}
+                  disabled={live.status === "connecting" || live.status === "error"}
+                  className="px-2 py-0.5 text-xs font-semibold text-slate-950 bg-slate-100 hover:bg-slate-200/70 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 disabled:opacity-60 cursor-pointer"
+                >
+                  {LANGUAGES.map((lang) => (
+                    <option key={lang.locale} value={lang.name}>
+                      {lang.nativeLabel} ({lang.name})
+                    </option>
+                  ))}
+                </select>
+                {!detectedLangObj && (
+                  <span className="text-[11px] text-slate-500 font-normal">
+                    ({vf.autoDetectingLang})
+                  </span>
+                )}
+              </label>
               <span aria-hidden="true" className="text-slate-300">·</span>
               <span className="text-slate-500">
                 {vf.dashboardUnchangedNote}

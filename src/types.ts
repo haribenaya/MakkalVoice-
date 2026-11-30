@@ -190,7 +190,7 @@ export interface NearbyOfficeItem {
   openNow?: boolean;
   mapsUri: string;
   directionsUri: string;
-  source: "places_new" | "gemini_maps" | "maps_search";
+  source: "places_new" | "gemini_maps" | "osm_nominatim" | "maps_search";
 }
 
 export interface NearbyOfficesResponse {
@@ -199,7 +199,7 @@ export interface NearbyOfficesResponse {
   locationLabel: string;
   offices: NearbyOfficeItem[];
   groundingSummary?: string;
-  source: "places_new" | "gemini_maps" | "maps_search";
+  source: "places_new" | "gemini_maps" | "osm_nominatim" | "maps_search";
 }
 
 

@@ -689,6 +689,9 @@ export default function App() {
       setDraftLanguage(generated.draftLanguage);
       setActiveSavedId(null);
       setStep("review");
+      requestAnimationFrame(() => {
+        document.getElementById("workspace")?.scrollIntoView({ behavior: "smooth" });
+      });
     } catch (err) {
       setErrorMessage(resolveLocalizedErrorMessage(err, form.language));
     } finally {
@@ -746,26 +749,58 @@ export default function App() {
     }
   };
 
-  // Strictly enforces mandatory Full Name and 10-digit Phone Number before moving forward
+  // Strictly enforces complete complaint description, State/District, valid Pincode (if entered), Name, and 10-digit Phone Number
   const beginComplaint = async () => {
     stopVoiceInput();
     handleStopSpeaking();
 
     const trimmedComplaint = form.complaint.trim();
     const trimmedName = form.name.trim();
-    const phoneDigits = form.contact.replace(/\D/g, "");
+    const resolvedDistrict =
+      form.district === "__other__" ? form.customDistrict.trim() : form.district.trim();
+    const rawDigits = form.contact.replace(/\D/g, "");
+    const phoneDigits =
+      rawDigits.length === 12 && rawDigits.startsWith("91")
+        ? rawDigits.slice(2)
+        : rawDigits.length === 11 && rawDigits.startsWith("0")
+          ? rawDigits.slice(1)
+          : rawDigits;
+    const trimmedPincode = form.pincode.trim();
 
     const nextFieldErrors: ComplaintFieldErrors = {
       complaint: !trimmedComplaint || trimmedComplaint.length < 6,
+      state: !form.state.trim(),
+      district: !resolvedDistrict,
+      pincode: trimmedPincode.length > 0 && trimmedPincode.length !== 6,
       name: trimmedName.length < 2,
       contact: phoneDigits.length < 10,
     };
 
-    if (nextFieldErrors.complaint || nextFieldErrors.name || nextFieldErrors.contact) {
+    if (
+      nextFieldErrors.complaint ||
+      nextFieldErrors.state ||
+      nextFieldErrors.district ||
+      nextFieldErrors.pincode ||
+      nextFieldErrors.name ||
+      nextFieldErrors.contact
+    ) {
       setFieldErrors(nextFieldErrors);
       if (nextFieldErrors.complaint) {
         setErrorMessage(t.errEmptyComplaint);
         document.getElementById("complaint-textarea")?.focus();
+      } else if (nextFieldErrors.state) {
+        setErrorMessage(t.selectState);
+        document.getElementById("state-select")?.focus();
+      } else if (nextFieldErrors.district) {
+        setErrorMessage(t.selectDistrict);
+        if (form.district === "__other__") {
+          document.getElementById("custom-district-input")?.focus();
+        } else {
+          document.getElementById("district-select")?.focus();
+        }
+      } else if (nextFieldErrors.pincode) {
+        setErrorMessage(st.pincodePlaceholder);
+        document.getElementById("pincode-input")?.focus();
       } else if (nextFieldErrors.name) {
         setErrorMessage(st.errMissingName);
         document.getElementById("name-input")?.focus();
@@ -793,6 +828,9 @@ export default function App() {
     };
     setMessages([introMsg]);
     setStep("clarify");
+    requestAnimationFrame(() => {
+      document.getElementById("workspace")?.scrollIntoView({ behavior: "smooth" });
+    });
 
     await askNextQuestion([], [], [introMsg]);
   };

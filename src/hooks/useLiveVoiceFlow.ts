@@ -137,6 +137,7 @@ export function useLiveVoiceFlow({
   const [micLevel, setMicLevel] = useState(0);
   const [aiSpeaking, setAiSpeaking] = useState(false);
   const [detectedSpokenLanguage, setDetectedSpokenLanguage] = useState<string | null>(null);
+  const [voiceEnglishOnly, setVoiceEnglishOnly] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [transcripts, setTranscripts] = useState<LiveTranscriptItem[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -157,6 +158,7 @@ export function useLiveVoiceFlow({
   const timerRef = useRef<number | null>(null);
   const isClosingRef = useRef<boolean>(false);
   const demoModeRef = useRef<boolean>(false);
+  const englishOnlyRef = useRef<boolean>(false);
   const demoRecognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const demoRestartTimerRef = useRef<number | null>(null);
   const demoStartEpochRef = useRef<number>(0);
@@ -352,6 +354,7 @@ export function useLiveVoiceFlow({
     setMicPaused(false);
     micPausedRef.current = false;
     demoModeRef.current = false;
+    englishOnlyRef.current = false;
     startDemoRecognitionRef.current = null;
     if (demoRestartTimerRef.current !== null) {
       window.clearTimeout(demoRestartTimerRef.current);
@@ -373,6 +376,7 @@ export function useLiveVoiceFlow({
 
   const stopSession = useCallback(() => {
     teardownResources();
+    setVoiceEnglishOnly(false);
     setStatus("idle");
   }, [teardownResources]);
 
@@ -382,6 +386,7 @@ export function useLiveVoiceFlow({
     setErrorMessage(null);
     setTranscripts([]);
     setDetectedSpokenLanguage(null);
+    setVoiceEnglishOnly(false);
     detectedLangRef.current = hintLanguage;
     setElapsedSeconds(0);
     setStatus("connecting");
@@ -472,6 +477,7 @@ export function useLiveVoiceFlow({
           const msg = JSON.parse(String(event.data)) as {
             type?: string;
             demoMode?: boolean;
+            apiKeyConfigured?: boolean;
             data?: unknown;
             text?: string;
             callId?: string;
@@ -547,7 +553,9 @@ export function useLiveVoiceFlow({
               }
               try {
                 const rec = new Ctor();
-                const targetLocale = LANGUAGE_LOCALE_MAP[langName] ?? "en-IN";
+                const targetLocale = englishOnlyRef.current
+                  ? "en-IN"
+                  : (LANGUAGE_LOCALE_MAP[langName] ?? "en-IN");
                 rec.lang = targetLocale;
                 rec.continuous = true;
                 rec.interimResults = false;
@@ -598,7 +606,9 @@ export function useLiveVoiceFlow({
                         !micPausedRef.current &&
                         demoStartEpochRef.current === epoch
                       ) {
-                        startDemoRecognition(detectedLangRef.current || hintLanguage);
+                        startDemoRecognition(
+                          englishOnlyRef.current ? "English" : detectedLangRef.current || hintLanguage,
+                        );
                       }
                     }, 180);
                   }
@@ -622,11 +632,18 @@ export function useLiveVoiceFlow({
 
           if (msg.type === "ready") {
             demoModeRef.current = Boolean(msg.demoMode);
+            const isEnglishOnly = Boolean(msg.demoMode) && msg.apiKeyConfigured === false;
+            englishOnlyRef.current = isEnglishOnly;
+            setVoiceEnglishOnly(isEnglishOnly);
+            if (isEnglishOnly) {
+              detectedLangRef.current = "English";
+              setDetectedSpokenLanguage("English");
+            }
             setStatus(micPausedRef.current ? "paused" : "listening");
             if (demoModeRef.current) {
               // Release raw PCM mic stream immediately so Web SpeechRecognition gets exclusive mic access on Windows/Chrome
               releasePcmCaptureStream();
-              startDemoRecognition(detectedLangRef.current || hintLanguage);
+              startDemoRecognition(isEnglishOnly ? "English" : detectedLangRef.current || hintLanguage);
             }
           } else if (msg.type === "audio" && typeof msg.data === "string") {
             schedulePcm24kPlayback(msg.data);
@@ -642,8 +659,12 @@ export function useLiveVoiceFlow({
           } else if (msg.type === "output_transcript" && typeof msg.text === "string") {
             appendTranscriptChunk("assistant", msg.text);
             if (demoModeRef.current && msg.text.trim()) {
-              const langName = detectedLangRef.current || hintLanguage;
-              const locale = LANGUAGE_LOCALE_MAP[langName] ?? "en-IN";
+              const langName = englishOnlyRef.current
+                ? "English"
+                : detectedLangRef.current || hintLanguage;
+              const locale = englishOnlyRef.current
+                ? "en-IN"
+                : (LANGUAGE_LOCALE_MAP[langName] ?? "en-IN");
               speakText(
                 msg.text.trim(),
                 locale,
@@ -663,7 +684,7 @@ export function useLiveVoiceFlow({
             }
           } else if (msg.type === "intake_update" && msg.data && typeof msg.data === "object") {
             const patch = msg.data as LiveIntakePatch;
-            if (patch.detectedSpokenLanguage) {
+            if (patch.detectedSpokenLanguage && !englishOnlyRef.current) {
               const prevLang = detectedLangRef.current;
               detectedLangRef.current = patch.detectedSpokenLanguage;
               setDetectedSpokenLanguage(patch.detectedSpokenLanguage);
@@ -863,7 +884,9 @@ export function useLiveVoiceFlow({
       }
     } else {
       if (demoModeRef.current) {
-        startDemoRecognitionRef.current?.(detectedLangRef.current || hintLanguage);
+        startDemoRecognitionRef.current?.(
+          englishOnlyRef.current ? "English" : detectedLangRef.current || hintLanguage,
+        );
       }
       if (statusRef.current === "paused") {
         setStatus("listening");
@@ -874,6 +897,11 @@ export function useLiveVoiceFlow({
   const setSpokenLanguage = useCallback((lang: string) => {
     const trimmed = lang.trim();
     if (!trimmed) return;
+    if (englishOnlyRef.current) {
+      detectedLangRef.current = "English";
+      setDetectedSpokenLanguage("English");
+      return;
+    }
     detectedLangRef.current = trimmed;
     setDetectedSpokenLanguage(trimmed);
     onIntakeUpdateRef.current({ detectedSpokenLanguage: trimmed });
@@ -905,6 +933,7 @@ export function useLiveVoiceFlow({
     micLevel,
     aiSpeaking,
     detectedSpokenLanguage,
+    voiceEnglishOnly,
     elapsedSeconds,
     transcripts,
     errorMessage,

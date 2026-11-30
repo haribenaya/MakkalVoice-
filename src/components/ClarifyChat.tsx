@@ -42,6 +42,7 @@ interface ClarifyChatProps {
   onStopSpeaking: () => void;
   onRetryQuestion?: () => void;
   errorMessage: string | null;
+  voiceEnglishOnly?: boolean;
 }
 
 export function ClarifyChat({
@@ -73,6 +74,7 @@ export function ClarifyChat({
   onStopSpeaking,
   onRetryQuestion,
   errorMessage,
+  voiceEnglishOnly = false,
 }: ClarifyChatProps) {
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -305,11 +307,18 @@ export function ClarifyChat({
                 <>
                   <Mic className="w-4 h-4" aria-hidden="true" />
                   {t.speakAnswer}
+                  {voiceEnglishOnly ? " (English only)" : ""}
                 </>
               )}
             </button>
           )}
         </div>
+
+        {voiceEnglishOnly && speechSupported && (
+          <p className="text-[11px] font-medium text-amber-800">
+            Localhost mode without server GEMINI_API_KEY: voice answer detects English (en-IN) only; typing works in all languages.
+          </p>
+        )}
 
         {isListening && (
           <div

@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import {
+  AlertTriangle,
   ArrowRight,
   AudioLines,
   Camera,
@@ -91,6 +92,8 @@ interface ComplaintFormProps {
   onToggleReadGuide: () => void;
   errorMessage: string | null;
   fieldErrors?: ComplaintFieldErrors;
+  apiKeyMissing?: boolean;
+  voiceEnglishOnly?: boolean;
 }
 
 export function ComplaintForm({
@@ -130,6 +133,8 @@ export function ComplaintForm({
   onToggleReadGuide,
   errorMessage,
   fieldErrors,
+  apiKeyMissing = false,
+  voiceEnglishOnly = false,
 }: ComplaintFormProps) {
   const dx = getDashboardExtrasStrings(form.language);
   const vf = getVoiceFlowStrings(form.language);
@@ -229,6 +234,28 @@ export function ComplaintForm({
             </h3>
           </div>
 
+          {/* Honest API-Key Notice when running locally without GEMINI_API_KEY */}
+          {apiKeyMissing && (
+            <div
+              role="status"
+              className="px-4 py-3.5 rounded-xl bg-amber-50 border border-amber-300/90 text-amber-950 flex items-start gap-3"
+            >
+              <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="space-y-1 text-xs leading-relaxed">
+                <p className="font-semibold text-amber-950">
+                  API Key Required (GEMINI_API_KEY not allotted on this server) — English-Only Voice Fallback Active
+                </p>
+                <p className="text-amber-900">
+                  Live Gemini 13-language voice AI and AI Photo/Bill OCR cannot connect without a server{" "}
+                  <code className="font-mono font-semibold bg-amber-100 px-1 py-0.5 rounded">GEMINI_API_KEY</code>{" "}
+                  in <code className="font-mono bg-amber-100 px-1 py-0.5 rounded">.env</code>. In this localhost mode,{" "}
+                  <strong>Hands-Free Live Voice</strong> and <strong>Tap-to-Speak</strong> detect{" "}
+                  <strong>English (en-IN) only</strong>. Typing below, location detection, nearby offices, drafting, PDF export, and tracker work normally in all 13 languages.
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* Featured Zero-Button Hands-Free Live Voice Flow Banner */}
           <button
             type="button"
@@ -243,9 +270,12 @@ export function ComplaintForm({
               <div className="min-w-0">
                 <p className="text-sm sm:text-base font-semibold text-white truncate">
                   {vf.launchFormBtn}
+                  {voiceEnglishOnly ? " (English Only)" : ""}
                 </p>
                 <p className="mt-0.5 text-xs text-slate-300 line-clamp-1">
-                  {vf.launchFormSub}
+                  {voiceEnglishOnly
+                    ? "Localhost no-API-key mode: recognizes English (en-IN) only. Add GEMINI_API_KEY in .env for 13 voice languages."
+                    : vf.launchFormSub}
                 </p>
               </div>
             </div>
@@ -254,15 +284,23 @@ export function ComplaintForm({
 
           {/* Quick Inline Voice & Input Language Strip so Tap-to-Speak locale is always clear */}
           <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200/90">
-            <label
-              htmlFor="inline-voice-lang-select"
-              className="text-xs font-medium text-slate-700"
-            >
-              {vf.voiceLangLabel}:{" "}
-              <span className="font-semibold text-blue-800">
-                {activeLanguageObj?.nativeLabel ?? form.language}
-              </span>
-            </label>
+            <div className="space-y-0.5">
+              <label
+                htmlFor="inline-voice-lang-select"
+                className="text-xs font-medium text-slate-700"
+              >
+                {vf.voiceLangLabel}:{" "}
+                <span className="font-semibold text-blue-800">
+                  {activeLanguageObj?.nativeLabel ?? form.language}
+                </span>
+              </label>
+              {voiceEnglishOnly && (
+                <p className="text-[11px] font-medium text-amber-800">
+                  Voice mic detects English (en-IN) only without GEMINI_API_KEY · Typing works in{" "}
+                  {activeLanguageObj?.nativeLabel ?? form.language}
+                </p>
+              )}
+            </div>
             <select
               id="inline-voice-lang-select"
               value={form.language}
@@ -307,7 +345,11 @@ export function ComplaintForm({
                 <>
                   <Mic className="w-5 h-5 shrink-0" aria-hidden="true" />
                   <span className="truncate">
-                    {t.tapToSpeak} ({activeLanguageObj?.nativeLabel ?? form.language})
+                    {t.tapToSpeak} (
+                    {voiceEnglishOnly
+                      ? "English only"
+                      : (activeLanguageObj?.nativeLabel ?? form.language)}
+                    )
                   </span>
                 </>
               )}
@@ -342,6 +384,12 @@ export function ComplaintForm({
               </button>
             </div>
           </div>
+
+          {apiKeyMissing && (
+            <p className="text-[11px] text-amber-800">
+              AI Photo/Bill text scanning requires <code className="font-mono font-semibold">GEMINI_API_KEY</code> on the server; uploaded images still attach to your Step 3 PDF.
+            </p>
+          )}
 
           {!speechSupported && (
             <p className="text-xs text-amber-800">{t.voiceUnsupported}</p>

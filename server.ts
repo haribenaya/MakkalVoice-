@@ -2752,7 +2752,7 @@ export class ErrorOverlay extends HTMLElement {}
   attachLiveVoiceWebSocket(httpServer, getAiClient, mapGeminiError);
 
   httpServer.listen(PORT, "0.0.0.0", () => {
-    console.log(`MakkalVoice server running on http://0.0.0.0:${PORT}`);
+    console.log(`MakkalVoice server running at http://localhost:${PORT} (bound on 0.0.0.0:${PORT})`);
   });
 }
 

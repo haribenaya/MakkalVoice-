@@ -1208,7 +1208,10 @@ export function attachDemoLiveVoiceSession(
   clientWs: WebSocket,
   hintLanguage: string,
   safeSendWs: (ws: WebSocket, payload: Record<string, unknown>) => void,
+  options?: { apiKeyConfigured?: boolean },
 ): void {
+  const apiKeyConfigured = options?.apiKeyConfigured !== false;
+  const englishOnlyVoice = !apiKeyConfigured;
   let spokenComplaint = "";
   let extractedState = "";
   let extractedDistrict = "";
@@ -1217,7 +1220,7 @@ export function attachDemoLiveVoiceSession(
   let extractedRef = "";
   let citizenName = "";
   let citizenPhone = "";
-  let currentLang = PACKS[hintLanguage] ? hintLanguage : "English";
+  let currentLang = englishOnlyVoice ? "English" : PACKS[hintLanguage] ? hintLanguage : "English";
   let askedDuration = false;
   let durationAnswered = false;
   let pendingChannel: "gmail" | "whatsapp" | null = null;
@@ -1273,9 +1276,15 @@ export function attachDemoLiveVoiceSession(
   };
 
   // Mark WebSocket ready in zero-key local fallback mode and deliver greeting immediately
-  safeSendWs(clientWs, { type: "ready", demoMode: true });
+  safeSendWs(clientWs, { type: "ready", demoMode: true, apiKeyConfigured });
   setTimeout(() => {
-    sendReply(getTraditionalGreeting(currentLang));
+    if (englishOnlyVoice) {
+      sendReply(
+        "Namaste! I am MakkalVoice. Notice: GEMINI_API_KEY is not configured on this server, so Hands-Free Live Voice detects English only right now. Please describe your problem and area in English.",
+      );
+    } else {
+      sendReply(getTraditionalGreeting(currentLang));
+    }
   }, 200);
 
   clientWs.on("message", (raw) => {
@@ -1292,6 +1301,12 @@ export function attachDemoLiveVoiceSession(
       const pack = getPack(currentLang);
 
       if (msg.type === "set_language" && typeof msg.language === "string") {
+        if (englishOnlyVoice) {
+          sendReply(
+            "GEMINI_API_KEY is required in the server .env file for regional voice recognition. In this localhost mode without an API key, Live Voice detects English only, while typing works in all 13 languages on the dashboard. Please continue in English.",
+          );
+          return;
+        }
         const requested = msg.language.trim();
         if (PACKS[requested]) {
           currentLang = requested;
@@ -1363,24 +1378,34 @@ export function attachDemoLiveVoiceSession(
       const detectedScript = detectScriptLanguage(text);
       const previousLang = currentLang;
 
-      if (explicitLangReq && PACKS[explicitLangReq.lang]) {
-        currentLang = explicitLangReq.lang;
-      } else if (detectedScript && PACKS[detectedScript]) {
-        currentLang = detectedScript;
-      }
+      if (englishOnlyVoice) {
+        currentLang = "English";
+        if (explicitLangReq && explicitLangReq.lang !== "English" && explicitLangReq.isPureCommand) {
+          sendReply(
+            "GEMINI_API_KEY is not configured on this server, so Hands-Free Live Voice detects English only right now. You can still type in any of the 13 languages on the dashboard. Please continue in English and tell me your issue or location.",
+          );
+          return;
+        }
+      } else {
+        if (explicitLangReq && PACKS[explicitLangReq.lang]) {
+          currentLang = explicitLangReq.lang;
+        } else if (detectedScript && PACKS[detectedScript]) {
+          currentLang = detectedScript;
+        }
 
-      if (currentLang !== previousLang) {
-        safeSendWs(clientWs, {
-          type: "intake_update",
-          data: { detectedSpokenLanguage: currentLang },
-        });
+        if (currentLang !== previousLang) {
+          safeSendWs(clientWs, {
+            type: "intake_update",
+            data: { detectedSpokenLanguage: currentLang },
+          });
+        }
       }
 
       const activePack = getPack(currentLang);
 
       // If citizen explicitly asked to switch language ("talk in Tamil", "speak Hindi", etc.),
       // switch immediately and repeat/ask the next prompt in the chosen language WITHOUT polluting complaint text.
-      if (explicitLangReq?.isPureCommand) {
+      if (!englishOnlyVoice && explicitLangReq?.isPureCommand) {
         sendReply(getCurrentNextPrompt(currentLang));
         return;
       }

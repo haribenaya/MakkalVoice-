@@ -477,8 +477,11 @@ export function attachLiveVoiceWebSocket(
     const rawHintLang = reqUrl.searchParams.get("hintLanguage") ?? "English";
     const hintLanguage = normalizeSpokenLanguage(rawHintLang) ?? "English";
 
-    if (!hasGeminiApiKey() || liveVoiceCooldownUntil > Date.now()) {
-      attachDemoLiveVoiceSession(clientWs, hintLanguage, safeSendWs);
+    const apiKeyReady = hasGeminiApiKey();
+    if (!apiKeyReady || liveVoiceCooldownUntil > Date.now()) {
+      attachDemoLiveVoiceSession(clientWs, hintLanguage, safeSendWs, {
+        apiKeyConfigured: apiKeyReady,
+      });
       return;
     }
 
@@ -729,7 +732,9 @@ export function attachLiveVoiceWebSocket(
               clientWs.off("close", cleanup);
               clientWs.off("error", cleanup);
               cleanup();
-              attachDemoLiveVoiceSession(clientWs, hintLanguage, safeSendWs);
+              attachDemoLiveVoiceSession(clientWs, hintLanguage, safeSendWs, {
+                apiKeyConfigured: true,
+              });
               return;
             }
             console.error("[/api/live-voice] Gemini Live failed:", mapped.code);
@@ -756,7 +761,9 @@ export function attachLiveVoiceWebSocket(
                 clientWs.off("close", cleanup);
                 clientWs.off("error", cleanup);
                 cleanup();
-                attachDemoLiveVoiceSession(clientWs, hintLanguage, safeSendWs);
+                attachDemoLiveVoiceSession(clientWs, hintLanguage, safeSendWs, {
+                  apiKeyConfigured: true,
+                });
                 return;
               }
               safeSendWs(clientWs, {
@@ -867,7 +874,9 @@ export function attachLiveVoiceWebSocket(
         clientWs.off("close", cleanup);
         clientWs.off("error", cleanup);
         cleanup();
-        attachDemoLiveVoiceSession(clientWs, hintLanguage, safeSendWs);
+        attachDemoLiveVoiceSession(clientWs, hintLanguage, safeSendWs, {
+          apiKeyConfigured: true,
+        });
         return;
       }
       console.error("[/api/live-voice] failed to connect Gemini Live:", mapped.code);

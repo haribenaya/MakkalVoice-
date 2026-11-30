@@ -341,7 +341,9 @@ export function useVoiceRecorder({
       if (!SpeechRecCtor || cancelledRef.current || sessionIdRef.current !== currentSessionId) return;
 
       const attachHandlers = (sr: SpeechRecognitionLike, carriedFinals: string) => {
-        sr.lang = LANGUAGE_LOCALE_MAP[languageRef.current] ?? "en-IN";
+        sr.lang = !serverCanTranscribe
+          ? "en-IN"
+          : (LANGUAGE_LOCALE_MAP[languageRef.current] ?? "en-IN");
         sr.continuous = true;
         sr.interimResults = true;
 

@@ -57,6 +57,7 @@ interface LiveVoiceFlowModalProps {
   dashboardLanguage: string;
   form: ComplaintFormState;
   draftData: DraftResponse | null;
+  apiKeyMissing?: boolean;
   portalName: string;
   portalUrl?: string;
   officialEmail?: string;
@@ -107,6 +108,7 @@ export function LiveVoiceFlowModal({
   dashboardLanguage,
   form,
   draftData,
+  apiKeyMissing = false,
   portalName,
   portalUrl,
   officialEmail,
@@ -176,11 +178,14 @@ export function LiveVoiceFlowModal({
     .filter(Boolean)
     .join(", ");
 
+  const isEnglishOnlyVoice = Boolean(apiKeyMissing || live.voiceEnglishOnly);
   const hasProblem = form.complaint.trim().length >= 6;
   const hasLocation = Boolean(form.state || effectiveDistrict || form.town.trim());
   const hasContact = form.name.trim().length >= 2 && form.contact.replace(/\D/g, "").length >= 10;
   const hasDraft = Boolean(draftData);
-  const spokenLang = live.detectedSpokenLanguage ?? dashboardLanguage;
+  const spokenLang = isEnglishOnlyVoice
+    ? "English"
+    : (live.detectedSpokenLanguage ?? dashboardLanguage);
 
   const statusText: Record<LiveVoiceStatus, string> = {
     idle: vf.statusConnecting,
@@ -290,21 +295,35 @@ export function LiveVoiceFlowModal({
                 <span>{vf.voiceLangLabel}:</span>
                 <select
                   id="live-voice-lang-select"
-                  value={live.detectedSpokenLanguage ?? dashboardLanguage}
+                  value={isEnglishOnlyVoice ? "English" : (live.detectedSpokenLanguage ?? dashboardLanguage)}
                   onChange={(e) => live.setSpokenLanguage(e.target.value)}
-                  disabled={live.status === "connecting" || live.status === "error"}
-                  className="px-2 py-0.5 text-xs font-semibold text-slate-950 bg-slate-100 hover:bg-slate-200/70 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 disabled:opacity-60 cursor-pointer"
+                  disabled={
+                    isEnglishOnlyVoice ||
+                    live.status === "connecting" ||
+                    live.status === "error"
+                  }
+                  className="px-2 py-0.5 text-xs font-semibold text-slate-950 bg-slate-100 hover:bg-slate-200/70 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 disabled:opacity-70 cursor-pointer"
                 >
-                  {LANGUAGES.map((lang) => (
-                    <option key={lang.locale} value={lang.name}>
-                      {lang.nativeLabel} ({lang.name})
-                    </option>
-                  ))}
+                  {isEnglishOnlyVoice ? (
+                    <option value="English">English (en-IN Only — API key required for regional)</option>
+                  ) : (
+                    LANGUAGES.map((lang) => (
+                      <option key={lang.locale} value={lang.name}>
+                        {lang.nativeLabel} ({lang.name})
+                      </option>
+                    ))
+                  )}
                 </select>
-                {!detectedLangObj && (
-                  <span className="text-[11px] text-slate-500 font-normal">
-                    ({vf.autoDetectingLang})
+                {isEnglishOnlyVoice ? (
+                  <span className="text-[11px] text-amber-700 font-semibold">
+                    (English Only — GEMINI_API_KEY missing)
                   </span>
+                ) : (
+                  !detectedLangObj && (
+                    <span className="text-[11px] text-slate-500 font-normal">
+                      ({vf.autoDetectingLang})
+                    </span>
+                  )
                 )}
               </label>
               <span aria-hidden="true" className="text-slate-300">·</span>
@@ -332,8 +351,27 @@ export function LiveVoiceFlowModal({
 
         {/* Main 2-Column Live Workspace */}
         <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-slate-200">
-          {/* Left Column: Live Continuous Audio Presence + Permission Card + Real-Time Conversation */}
+          {/* Left Column: Live Continuous Audio Presence + API Key Warning + Real-Time Conversation */}
           <div className="lg:col-span-7 p-5 sm:p-6 flex flex-col justify-between gap-4">
+            {isEnglishOnlyVoice && (
+              <div
+                role="status"
+                className="px-4 py-3 rounded-xl bg-amber-50 border border-amber-300/90 text-amber-950 flex items-start gap-2.5"
+              >
+                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
+                <div className="text-xs leading-relaxed space-y-0.5">
+                  <p className="font-semibold text-amber-950">
+                    API Key Required (GEMINI_API_KEY not allotted on localhost) — Detecting English Only
+                  </p>
+                  <p className="text-amber-900">
+                    Gemini Live 13-language voice streaming cannot open without a server{" "}
+                    <code className="font-mono font-semibold bg-amber-100 px-1 rounded">GEMINI_API_KEY</code>.
+                    Hands-Free Live Voice detects <strong>English (en-IN) only</strong> here. Close this window to type in Tamil or any other language on the dashboard.
+                  </p>
+                </div>
+              </div>
+            )}
+
             {/* Live Voice Presence Panel */}
             <div className="p-5 rounded-xl bg-slate-950 text-white">
               <div className="flex items-center justify-between gap-3">
@@ -385,24 +423,35 @@ export function LiveVoiceFlowModal({
                 <span className="text-[11px] font-semibold text-slate-300 me-1">
                   {vf.voiceLangLabel}:
                 </span>
-                {LANGUAGES.slice(0, 8).map((lang) => {
-                  const active = (live.detectedSpokenLanguage ?? dashboardLanguage) === lang.name;
-                  return (
-                    <button
-                      key={lang.locale}
-                      type="button"
-                      onClick={() => live.setSpokenLanguage(lang.name)}
-                      disabled={live.status === "connecting" || live.status === "error"}
-                      className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg transition-colors disabled:opacity-50 ${
-                        active
-                          ? "bg-blue-600 text-white"
-                          : "bg-slate-800 hover:bg-slate-700 text-slate-200"
-                      }`}
-                    >
-                      {lang.nativeLabel}
-                    </button>
-                  );
-                })}
+                {isEnglishOnlyVoice ? (
+                  <span className="inline-flex items-center gap-2 text-[11px] font-semibold">
+                    <span className="px-2.5 py-1 rounded-lg bg-blue-600 text-white">
+                      English (en-IN)
+                    </span>
+                    <span className="text-amber-300 font-normal">
+                      Regional voices locked — add GEMINI_API_KEY in .env
+                    </span>
+                  </span>
+                ) : (
+                  LANGUAGES.slice(0, 8).map((lang) => {
+                    const active = (live.detectedSpokenLanguage ?? dashboardLanguage) === lang.name;
+                    return (
+                      <button
+                        key={lang.locale}
+                        type="button"
+                        onClick={() => live.setSpokenLanguage(lang.name)}
+                        disabled={live.status === "connecting" || live.status === "error"}
+                        className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg transition-colors disabled:opacity-50 ${
+                          active
+                            ? "bg-blue-600 text-white"
+                            : "bg-slate-800 hover:bg-slate-700 text-slate-200"
+                        }`}
+                      >
+                        {lang.nativeLabel}
+                      </button>
+                    );
+                  })
+                )}
               </div>
 
               <div className="mt-2.5 pt-2.5 border-t border-slate-800/80 text-[11px] text-slate-400 leading-relaxed">

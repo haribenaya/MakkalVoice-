@@ -218,6 +218,17 @@ export default function App() {
   // Google Maps Demo Key Quota Banner (Case A mandatory handler)
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
 
+  // Server API-key & capability status (/api/health) for honest judge & localhost notices
+  const [serverStatus, setServerStatus] = useState<{
+    loaded: boolean;
+    demoFallbackActive: boolean;
+    serverTranscriptionAvailable: boolean;
+  }>({
+    loaded: false,
+    demoFallbackActive: false,
+    serverTranscriptionAvailable: true,
+  });
+
   // Multi-turn Gemini Portal Submission Assistant Chatbot state
   const [portalChatOpen, setPortalChatOpen] = useState(false);
   const [portalChatMessages, setPortalChatMessages] = useState<PortalChatMessage[]>([]);
@@ -296,6 +307,37 @@ export default function App() {
     const onQuota = () => setMapsQuotaExceeded(true);
     window.addEventListener("gmp-quota-exceeded", onQuota);
     return () => window.removeEventListener("gmp-quota-exceeded", onQuota);
+  }, []);
+
+  // Check whether server-side GEMINI_API_KEY / speech transcription keys are allotted
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/health")
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          data: {
+            demoFallbackActive?: boolean;
+            serverTranscriptionAvailable?: boolean;
+          } | null,
+        ) => {
+          if (cancelled || !data) return;
+          const demo = Boolean(data.demoFallbackActive);
+          const stt =
+            typeof data.serverTranscriptionAvailable === "boolean"
+              ? data.serverTranscriptionAvailable
+              : !demo;
+          setServerStatus({
+            loaded: true,
+            demoFallbackActive: demo,
+            serverTranscriptionAvailable: stt,
+          });
+        },
+      )
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Privacy & Fresh-Start Guarantee: Always start with a blank form on reopen
@@ -2077,6 +2119,8 @@ export default function App() {
                   onSaveToOfflineQueue={handleSaveToOfflineQueue}
                   onLoadOfflineItem={handleLoadOfflineItem}
                   onRemoveOfflineItem={handleRemoveOfflineItem}
+                  apiKeyMissing={serverStatus.loaded && serverStatus.demoFallbackActive}
+                  voiceEnglishOnly={serverStatus.loaded && !serverStatus.serverTranscriptionAvailable}
                 />
               )}
 
@@ -2105,6 +2149,7 @@ export default function App() {
                   voiceElapsedSeconds={voiceRecorder.elapsedSeconds}
                   voiceLiveTranscript={voiceTarget === "answer" ? voiceRecorder.liveTranscript : ""}
                   speechSupported={speechSupported}
+                  voiceEnglishOnly={serverStatus.loaded && !serverStatus.serverTranscriptionAvailable}
                   onToggleVoice={() => startVoiceInput("answer")}
                   isSpeakingId={speakingMessageId}
                   speechOutputSupported={speechOutputSupported}
@@ -2485,6 +2530,7 @@ export default function App() {
           dashboardLanguage={form.language}
           form={form}
           draftData={draftData}
+          apiKeyMissing={serverStatus.loaded && serverStatus.demoFallbackActive}
           portalName={portalGuidance.primary.name}
           portalUrl={portalGuidance.primary.url}
           officialEmail={portalGuidance.primary.officialEmail}

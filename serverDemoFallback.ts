@@ -153,6 +153,122 @@ export function demoFollowupQuestion(params: {
   };
 }
 
+function inferSpecificCivicDetail(params: {
+  complaint: string;
+  category: ComplaintCategory;
+  state: string;
+  district: string;
+  town: string;
+  defaultAuthority: string;
+}): {
+  topicTitle: string;
+  recipientOfficer: string;
+  remedyClause: string;
+} {
+  const lower = params.complaint.toLowerCase();
+  const area = params.town || params.district || "our locality";
+  const isChennai = /chennai/i.test(params.district) || /chennai/i.test(params.town);
+  const isTN = params.state === "Tamil Nadu";
+
+  if (/(drain|drainage|sewage|sewer|gutter|manhole|கழிவுநீர்|சாக்கடை|नाली)/.test(lower)) {
+    return {
+      topicTitle: `Blocked Drainage / Sewage Overflow at ${area}`,
+      recipientOfficer: isChennai
+        ? `The Area Engineer / Executive Engineer,\nChennai Metropolitan Water Supply and Sewerage Board (CMWSSB), ${area}`
+        : `The Municipal Commissioner / Health & Sanitation Engineer,\n${params.district || area} Municipal Office`,
+      remedyClause:
+        "This overflowing drainage is causing foul odour, unsanitary conditions, and mosquito-breeding health hazards for nearby households. I kindly request immediate inspection, desilting/repair of the blocked drain line, and anti-larval disinfection at the earliest.",
+    };
+  }
+
+  if (/(water supply|drinking water|pipe leak|water leak|borewell|குடிநீர்|தண்ணீர்|पानी)/.test(lower)) {
+    return {
+      topicTitle: `Irregular Water Supply / Pipeline Issue at ${area}`,
+      recipientOfficer: isChennai
+        ? `The Area Engineer,\nChennai Metropolitan Water Supply and Sewerage Board (CMWSSB), ${area}`
+        : `The Executive Engineer (Water Supply),\n${params.district || area} Municipal / TWAD Water Board`,
+      remedyClause:
+        "Residents are facing acute hardship due to disrupted or contaminated water supply. I kindly request urgent pipeline inspection, repair of any leakage, and restoration of clean drinking water supply.",
+    };
+  }
+
+  if (/(electric|power|eb|current|voltage|transformer|wire|pole|tangedco|மின்|கரண்ட்|बिजली)/.test(lower)) {
+    return {
+      topicTitle: `Electricity Supply / Hazardous Pole or Line Fault at ${area}`,
+      recipientOfficer: isTN
+        ? `The Assistant Engineer (O&M),\nTANGEDCO (Tamil Nadu Electricity Board), ${area} Section`
+        : `The Assistant Engineer (Distribution),\nState Electricity Board, ${area} Sub-Division`,
+      remedyClause:
+        "This electrical fault poses a serious safety risk and disrupts essential daily power supply. I kindly request immediate field inspection, safety isolation/repair of lines or transformer equipment, and restoration of stable electricity.",
+    };
+  }
+
+  if (/(pothole|road|footpath|bridge|speed breaker|சாலை|குழி|सड़क)/.test(lower)) {
+    return {
+      topicTitle: `Damaged Road / Pothole Safety Hazard at ${area}`,
+      recipientOfficer: isChennai
+        ? `The Zonal Executive Engineer (Roads),\nGreater Chennai Corporation, ${area}`
+        : `The Municipal Commissioner / Divisional Engineer (Highways),\n${params.district || area}`,
+      remedyClause:
+        "The damaged road surface poses a serious accident risk to commuters, two-wheelers, and pedestrians. I kindly request urgent site inspection and resurfacing/repair of the affected stretch.",
+    };
+  }
+
+  if (/(streetlight|street light|lamp|dark|தெருவிளக்கு|स्ट्रीट लाइट)/.test(lower)) {
+    return {
+      topicTitle: `Non-Functional Streetlights at ${area}`,
+      recipientOfficer: `The Executive Engineer (Electrical),\n${params.district || area} Municipal Corporation / Town Panchayat`,
+      remedyClause:
+        "The unlit street creates serious night-time safety concerns for pedestrians, elderly citizens, and women. I kindly request urgent repair or replacement of the faulty streetlights.",
+    };
+  }
+
+  if (/(garbage|waste|dustbin|trash|sanitation|குப்பை|कचरा)/.test(lower)) {
+    return {
+      topicTitle: `Uncollected Garbage & Sanitation Hazard at ${area}`,
+      recipientOfficer: `The Sanitary Inspector / Health Officer,\n${params.district || area} Municipal Corporation`,
+      remedyClause:
+        "The accumulated waste is creating foul odour and public health risks. I kindly request immediate clearance of the garbage dump and resumption of regular daily waste collection.",
+    };
+  }
+
+  if (/(cyber|scam|fraud|upi|otp|bank|atm|credit card|loan)/.test(lower)) {
+    return {
+      topicTitle: `Urgent Financial / Cyber Fraud Grievance`,
+      recipientOfficer: /bank|upi|atm|loan|credit card/.test(lower)
+        ? `The Nodal Grievance Officer / Banking Ombudsman,\nReserve Bank of India (CMS)`
+        : `The Inspector of Police,\nCyber Crime Police Station, ${params.district || params.state || "District HQ"}`,
+      remedyClause:
+        "I kindly request immediate registration of this grievance, transaction freeze/reversal inquiry where applicable, and written confirmation of action taken.",
+    };
+  }
+
+  if (/(refund|overcharge|defective|ecommerce|order|warranty|consumer|bill)/.test(lower)) {
+    return {
+      topicTitle: `Consumer Grievance: Billing / Refund / Service Deficiency`,
+      recipientOfficer: `The Grievance Redressal Officer / Consumer Helpline Authority,\n${params.defaultAuthority}`,
+      remedyClause:
+        "I kindly request immediate resolution of this service/billing discrepancy, full refund or correction within 15 days, and a written acknowledgement reference.",
+    };
+  }
+
+  if (/(ration|pension|aadhaar|certificate|patta|revenue|taluk|ரேஷன்|राशन)/.test(lower) || params.category === "Government Services") {
+    return {
+      topicTitle: `Pending Citizen Public Service / Document Request at ${area}`,
+      recipientOfficer: `The Tahsildar / Taluk Supply Officer / Grievance Officer,\n${params.district || area} Taluk Office`,
+      remedyClause:
+        "I kindly request verification of my pending application/records and time-bound completion of the service with a tracking acknowledgement.",
+    };
+  }
+
+  return {
+    topicTitle: `${params.category} Grievance Regarding ${area}`,
+    recipientOfficer: `The Concerned Grievance Redressal Officer,\n${params.defaultAuthority}`,
+    remedyClause:
+      "This issue is causing significant hardship and inconvenience to residents in the area. I kindly request the concerned department to inspect the site, take necessary corrective action at the earliest, and issue a grievance tracking reference.",
+  };
+}
+
 export function demoGenerateComplaintDraft(params: {
   mode: SubmissionMode;
   previousTicketId?: string;
@@ -207,18 +323,27 @@ export function demoGenerateComplaintDraft(params: {
     ? `\nReference / Consumer / Bill No.: ${params.referenceNumber}`
     : "";
 
-  let subject = `Urgent Grievance Regarding ${params.category} at ${params.town || params.district || "Our Locality"}`;
-  let authority = portal.authorityScope || "The Concerned Grievance Redressal Officer";
+  const specific = inferSpecificCivicDetail({
+    complaint: params.complaint,
+    category: params.category,
+    state: params.state,
+    district: params.district,
+    town: params.town,
+    defaultAuthority: portal.authorityScope || "The Concerned Grievance Redressal Officer",
+  });
+
+  let subject = specific.topicTitle;
+  let authority = specific.recipientOfficer.replace(/\n/g, ", ");
   let draft = "";
 
   if (params.mode === "rti") {
-    subject = `Application under Section 6(1) of the RTI Act, 2005 — ${params.category}`;
-    authority = `Public Information Officer (PIO), ${portal.authorityScope}`;
+    subject = `Application under Section 6(1) of the RTI Act, 2005 — ${specific.topicTitle}`;
+    authority = `Public Information Officer (PIO), ${specific.recipientOfficer.replace(/\n/g, ", ")}`;
     draft = `Date: ${today}
 
 To,
 The Public Information Officer (PIO),
-${authority}
+${specific.recipientOfficer}
 ${params.district ? `${params.district}, ` : ""}${params.state || "India"}
 
 Subject: ${subject}
@@ -230,7 +355,7 @@ Under Section 6(1) of the Right to Information Act, 2005, I respectfully request
 Location Concerned: ${fullLocation}${refLine}${extraDetails}
 
 Information Requested:
-1. Kindly provide the current action-taken status, file/work order details, and the officer/department responsible for resolving this matter.
+1. Kindly provide the current action-taken status, inspection records, file/work order details, and the name and designation of the officer responsible for resolving this matter.
 2. Kindly provide the expected timeline for completion or redressal as per departmental norms.
 
 I am ready to pay any prescribed RTI fee if applicable. Kindly send the reply within the statutory period of 30 days.
@@ -241,12 +366,13 @@ Yours faithfully,
 [COMPLAINANT_NAME]
 Contact: [CONTACT_DETAILS]`;
   } else if (params.mode === "escalation") {
-    subject = `Reminder & Escalation Notice (${params.previousTicketId || "Pending Grievance"}) — ${params.category}`;
-    authority = `Senior Appellate Authority / Nodal Grievance Officer, ${portal.authorityScope}`;
+    subject = `Reminder & Escalation Notice (${params.previousTicketId || "Pending Grievance"}) — ${specific.topicTitle}`;
+    authority = `Senior Appellate Authority / District Collector, ${params.district || params.state || portal.authorityScope}`;
     draft = `Date: ${today}
 
 To,
-${authority}
+The Senior Appellate Authority / District Collector,
+${specific.recipientOfficer}
 ${params.district ? `${params.district}, ` : ""}${params.state || "India"}
 
 Subject: ${subject}
@@ -257,7 +383,7 @@ I am writing to escalate an unresolved grievance${params.previousTicketId ? ` (P
 
 ${params.complaint.trim()}${refLine}${extraDetails}
 
-Despite earlier submission, this matter remains unresolved, causing ongoing inconvenience and hardship to citizens in the area. I kindly request your urgent intervention to direct the concerned department to inspect and resolve this grievance at the earliest and share an updated action report.
+Despite earlier submission, this matter remains unresolved. ${specific.remedyClause}
 
 Thanking you,
 
@@ -268,22 +394,21 @@ Contact: [CONTACT_DETAILS]`;
     draft = `Date: ${today}
 
 To,
-The Concerned Officer / Grievance Redressal Authority,
-${authority}
+${specific.recipientOfficer}
 ${params.district ? `${params.district}, ` : ""}${params.state || "India"}
 
 Subject: ${subject}
 
 Respected Sir / Madam,
 
-I wish to bring the following urgent ${params.category.toLowerCase()} grievance to your kind attention for immediate redressal:
+I wish to bring the following urgent matter to your kind attention for immediate redressal:
 
 Location: ${fullLocation}${refLine}
 
 Details of Grievance:
 ${params.complaint.trim()}${extraDetails}
 
-This issue is causing significant hardship and safety/service inconvenience to residents in the area. I kindly request the concerned department to inspect the site, take necessary corrective action at the earliest, and issue a grievance tracking/acknowledgement reference.
+${specific.remedyClause}
 
 Thanking you,
 
@@ -437,6 +562,7 @@ export function attachDemoLiveVoiceSession(
   let citizenPhone = "";
   let currentLang = hintLanguage;
   let pendingChannel: "gmail" | "whatsapp" | null = null;
+  let gpsConsentStage: "idle" | "asked" | "resolved_awaiting_confirm" | "confirmed" | "declined" = "idle";
   let draftCreated = false;
   let callCounter = 1;
 
@@ -457,10 +583,55 @@ export function attachDemoLiveVoiceSession(
         type?: string;
         text?: string;
         callId?: string;
+        name?: string;
         response?: Record<string, unknown>;
       };
 
       if (msg.type === "tool_response" && msg.response) {
+        if (msg.name === "request_gps_location") {
+          if (msg.response.success) {
+            extractedState = String(msg.response.state ?? extractedState);
+            extractedDistrict = String(msg.response.district ?? extractedDistrict);
+            extractedTown = String(msg.response.town ?? extractedTown);
+            extractedStreet = String(msg.response.street ?? extractedStreet);
+            gpsConsentStage = "resolved_awaiting_confirm";
+            const summary = [extractedStreet, extractedTown, extractedDistrict, extractedState]
+              .filter(Boolean)
+              .join(", ");
+            sendReply(
+              currentLang === "Tamil"
+                ? `உங்கள் தற்போதைய இருப்பிடம்: ${summary}. இது சரியா?`
+                : currentLang === "Hindi"
+                  ? `आपका वर्तमान स्थान मिला है: ${summary}। क्या यह सही है?`
+                  : `I detected your location as ${summary}. Please confirm if this is right.`,
+            );
+          } else {
+            gpsConsentStage = "declined";
+            sendReply(
+              currentLang === "Tamil"
+                ? "பரவாயில்லை. உங்கள் மாநிலம், மாவட்டம் மற்றும் பகுதியைச் சொல்லுங்கள்."
+                : currentLang === "Hindi"
+                  ? "कोई बात नहीं। कृपया अपना राज्य, ज़िला और इलाका बताइए।"
+                  : "No problem. Please tell me your State, District, and area.",
+            );
+          }
+          return;
+        }
+
+        if (msg.name === "find_nearby_offices" && msg.response.success) {
+          const offices = Array.isArray(msg.response.offices)
+            ? (msg.response.offices as Array<{ name?: string; address?: string; distanceKm?: number }>)
+            : [];
+          if (offices.length > 0) {
+            const top = offices[0];
+            const distNote = typeof top.distanceKm === "number" ? ` (${top.distanceKm} km away)` : "";
+            sendReply(
+              `The nearest relevant office is ${top.name ?? "Department Office"}${distNote} at ${top.address ?? "your area"}. You can open directions right from the draft screen.`,
+            );
+          }
+          return;
+        }
+
         if (msg.response.success && !draftCreated && typeof msg.response.portalName === "string") {
           draftCreated = true;
           const portalName = msg.response.portalName;
@@ -474,7 +645,7 @@ export function attachDemoLiveVoiceSession(
             extra += ` Official WhatsApp is also available — say "Open WhatsApp" anytime.`;
           }
           sendReply(
-            `Your formal complaint draft is ready and matched to ${portalName}.${extra} You can also say "Download PDF", "Save to tracker", or "Print".`,
+            `Your formal complaint draft is ready and matched to ${portalName}, with nearby responsible department offices shown below it.${extra} You can also say "Download PDF", "Save to tracker", or "Print".`,
           );
         }
         return;
@@ -502,6 +673,54 @@ export function attachDemoLiveVoiceSession(
           currentLang === "Tamil"
             ? "மக்கள் வாய்ஸ் பயன்படுத்தியதற்கு நன்றி. வணக்கம்!"
             : "Thank you for using MakkalVoice. Have a good day!",
+        );
+        return;
+      }
+
+      if (/\b(nearby office|department office|nearest office|where is the office)\b/i.test(lower)) {
+        safeSendWs(clientWs, {
+          type: "voice_command",
+          callId: `demo-${callCounter++}`,
+          name: "find_nearby_offices",
+          args: {},
+        });
+        return;
+      }
+
+      const affirmative = /\b(yes|yeah|yep|allow|ok|okay|sure|correct|right|sari|aama|aamam|haan|han|ji)\b/i.test(lower) || /(ஆமாம்|சரி|ஆம்|हाँ|जी|सही)/.test(text);
+      const negative = /\b(no|nope|deny|decline|manual|wrong|illa|illai|nahi|nahin)\b/i.test(lower) || /(இல்லை|வேண்டாம்|नहीं)/.test(text);
+
+      if (gpsConsentStage === "asked") {
+        if (affirmative) {
+          safeSendWs(clientWs, {
+            type: "voice_command",
+            callId: `demo-${callCounter++}`,
+            name: "request_gps_location",
+            args: { consentConfirmed: true },
+          });
+          return;
+        }
+        if (negative) {
+          gpsConsentStage = "declined";
+          sendReply(
+            currentLang === "Tamil"
+              ? "சரி, உங்கள் மாநிலம், மாவட்டம் மற்றும் பகுதியைச் சொல்லுங்கள்."
+              : currentLang === "Hindi"
+                ? "ठीक है, कृपया अपना राज्य, ज़िला और इलाका बताइए।"
+                : "Okay. Please tell me your State, District, and area.",
+          );
+          return;
+        }
+      }
+
+      if (gpsConsentStage === "resolved_awaiting_confirm" && affirmative) {
+        gpsConsentStage = "confirmed";
+        sendReply(
+          currentLang === "Tamil"
+            ? "நன்றி. புகார் கடிதத்தில் சேர்க்க உங்கள் முழுப் பெயரைச் சொல்லுங்கள்."
+            : currentLang === "Hindi"
+              ? "धन्यवाद। शिकायत पत्र के लिए कृपया अपना पूरा नाम बताइए।"
+              : "Thank you. Please tell me your full name for the official letter.",
         );
         return;
       }
@@ -646,6 +865,15 @@ export function attachDemoLiveVoiceSession(
             : currentLang === "Hindi"
               ? "कृपया अपनी समस्या के बारे में विस्तार से बताइए।"
               : "Please describe the civic or consumer problem you are facing.",
+        );
+      } else if ((!extractedState || !extractedDistrict) && gpsConsentStage === "idle") {
+        gpsConsentStage = "asked";
+        sendReply(
+          currentLang === "Tamil"
+            ? "உங்கள் மாநிலம், மாவட்டம் மற்றும் பகுதியைத் தானாகவே நிரப்ப, உங்கள் சாதனத்தின் தற்போதைய இருப்பிடத்தைப் பார்க்கலாமா? அனுமதி தருகிறீர்களா?"
+            : currentLang === "Hindi"
+              ? "क्या मैं आपका राज्य, ज़िला और इलाका अपने-आप भरने के लिए आपके फ़ोन का वर्तमान स्थान देख सकता हूँ? क्या आप अनुमति देते हैं?"
+              : "May I check your device's current location to automatically fill your State, District, and area?",
         );
       } else if (!extractedState || !extractedDistrict) {
         sendReply(

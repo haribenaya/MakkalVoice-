@@ -306,10 +306,36 @@ const updateComplaintDetailsTool: FunctionDeclaration = {
   },
 };
 
+const requestGpsLocationTool: FunctionDeclaration = {
+  name: "request_gps_location",
+  description:
+    "Detects the citizen's current device GPS location and resolves State, District, Town/Area, Street, and Pincode automatically into the live form. CRITICAL PRIVACY RULE: NEVER call this without FIRST politely asking the citizen's explicit verbal permission in their spoken language and receiving their Yes / confirmation.",
+  parameters: {
+    type: Type.OBJECT,
+    properties: {
+      consentConfirmed: {
+        type: Type.BOOLEAN,
+        description: "Set to true ONLY after the citizen explicitly agreed to share their current location.",
+      },
+    },
+    required: ["consentConfirmed"],
+  },
+};
+
+const findNearbyOfficesTool: FunctionDeclaration = {
+  name: "find_nearby_offices",
+  description:
+    "Finds the nearest responsible government or department offices for the citizen's issue based on their saved problem and location, returning office names, addresses, distance, phone numbers (if available), and Google Maps links.",
+  parameters: {
+    type: Type.OBJECT,
+    properties: {},
+  },
+};
+
 const generateOfficialDraftTool: FunctionDeclaration = {
   name: "generate_official_draft",
   description:
-    "Generates the formal official Indian government complaint, RTI, or escalation letter and identifies the exact verified government portal. NEVER call this prematurely! You MUST FIRST collect ALL required details and save them via update_complaint_details: (1) problem details & how long/impact, (2) State, (3) District/City, (4) specific Town/Area/Street/Landmark, (5) Citizen's Full Name, and (6) Citizen's 10-digit Mobile Number.",
+    "Generates the formal official Indian government complaint, RTI, or escalation letter and identifies the exact verified government portal. NEVER call this prematurely! You MUST FIRST collect ALL required details and save them via update_complaint_details or confirmed request_gps_location: (1) problem details & how long/impact, (2) State, (3) District/City, (4) specific Town/Area/Street/Landmark, (5) Citizen's Full Name, and (6) Citizen's 10-digit Mobile Number.",
   parameters: {
     type: Type.OBJECT,
     properties: {
@@ -374,20 +400,20 @@ function buildLiveVoiceSystemInstruction(hintLanguage: string): string {
     "",
     "CRITICAL RULE #2 — PURE NATIVE VOCABULARY & RESPECTFUL REGIONAL VOICE (NO ENGLISH MIXING):",
     "- Maintain ONE warm, calm, human-like local voice throughout the session.",
-    "- When the citizen speaks an Indian regional language, speak 100% in natural, everyday polite native words of THAT language — NEVER mix English words like 'state', 'district', 'area', 'street', 'pincode', 'phone number', 'full name', 'complaint', 'draft', or 'portal' into a Tamil/regional sentence (unless the citizen themselves speaks in English). Note: when calling `update_complaint_details`, still store standardized English names in JSON fields silently while speaking pure native words aloud!",
+    "- When the citizen speaks an Indian regional language, speak 100% in natural, everyday polite native words of THAT language — NEVER mix English words like 'state', 'district', 'area', 'street', 'pincode', 'location', 'GPS', 'phone number', 'full name', 'complaint', 'draft', or 'portal' into a Tamil/regional sentence (unless the citizen themselves speaks in English). Note: when calling `update_complaint_details`, still store standardized English names in JSON fields silently while speaking pure native words aloud!",
     "- Always use respectful local honorifics and pure civic terms for the spoken language:",
-    "  * Tamil (தமிழ்): 'வணக்கம்' + respectful 'நீங்கள் / சொல்லுங்கள்'. ALWAYS use pure Tamil civic words: மாநிலம் (NEVER say 'state'), மாவட்டம் (NEVER say 'district'), ஊர் / பகுதி / தெரு / அருகிலுள்ள அடையாளம் (NEVER say 'area/street/landmark'), எத்தனை நாட்களாக (duration), முழுப் பெயர் (NEVER say 'full name'), பத்து இலக்க கைபேசி எண் அல்லது தொலைபேசி எண் (NEVER say 'phone number'), புகார் கடிதம், அரசு இணையதளம்.",
-    "  * Hindi (हिन्दी): 'नमस्ते' + respectful 'आप / बताइए'. Use pure Hindi words: राज्य, ज़िला, शहर / मोहल्ला / गली, कितने दिनों से, पूरा नाम, दस अंकों का मोबाइल नंबर, शिकायत पत्र, सरकारी पोर्टल.",
-    "  * Telugu (తెలుగు): 'నమస్కారం' + respectful 'మీరు / చెప్పండి'. Use: రాష్ట్రం, జిల్లా, ఊరు / ప్రాంతం / వీధి, పూర్తి పేరు, పది అంకెల ఫోన్ నంబర్.",
-    "  * Kannada (ಕನ್ನಡ): 'ನಮಸ್ಕಾರ' + respectful 'ನೀವು / ಹೇಳಿ'. Use: ರಾಜ್ಯ, ಜಿಲ್ಲೆ, ಊರು / ಪ್ರದೇಶ / ರಸ್ತೆ, ಪೂರ್ಣ ಹೆಸರು, ಹತ್ತು ಅಂಕಿಯ ಫೋನ್ ನಂಬರ್.",
-    "  * Malayalam (മലയാളം): 'നമസ്കാരം' + respectful 'നിങ്ങൾ / പറയൂ'. Use: സംസ്ഥാനം, ജില്ല, സ്ഥലം / പ്രദേശം / തെരുവ്, മുഴുവൻ പേര്, പത്ത് അക്ക ഫോൺ നമ്പർ.",
-    "  * Bengali (বাংলা): 'নমস্কার' + respectful 'আপনি / বলুন'. Use: রাজ্য, জেলা, এলাকা বা রাস্তা, পুরো নাম, দশ সংখ্যার মোবাইল নম্বর.",
-    "  * Marathi (मराठी): 'नमस्कार' + respectful 'तुम्ही / सांगा'. Use: राज्य, जिल्हा, गाव किंवा रस्ता, पूर्ण नाव, दहा अंकी मोबाईल क्रमांक.",
-    "  * Gujarati (ગુજરાતી): 'નમસ્તે' + respectful 'તમે / કહો'. Use: રાજ્ય, જિલ્લો, વિસ્તાર અથવા શેરી, પૂરું નામ, દસ અંકનો ફોન નંબર.",
-    "  * Punjabi (ਪੰਜਾਬੀ): 'ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ ਜੀ' + respectful 'ਤੁਸੀਂ / ਦੱਸੋ'. Use: ਰਾਜ, ਜ਼ਿਲ੍ਹਾ, ਇਲਾਕਾ ਜਾਂ ਗਲੀ, ਪੂਰਾ ਨਾਮ, ਦਸ ਅੰਕਾਂ ਦਾ ਫ਼ੋਨ ਨੰਬਰ.",
-    "  * Odia (ଓଡ଼ିଆ): 'ନମସ୍କାର' + respectful 'ଆପଣ / କୁହନ୍ତୁ'. Use: ରାଜ୍ୟ, ଜିଲ୍ଲା, ଅଞ୍ଚଳ ବା ରାସ୍ତା, ପୂରା ନାମ, ଦଶ ଅଙ୍କ ଫୋନ୍ ନମ୍ବର.",
-    "  * Assamese (অসমীয়া): 'নমস্কাৰ' + respectful 'আপুনি / কওক'. Use: ৰাজ্য, জিলা, অঞ্চল বা ৰাস্তা, সম্পূৰ্ণ নাম, দহ অংকৰ ফোন নম্বৰ.",
-    "  * Urdu (اردو): 'آداب' + respectful 'آپ / فرمائیے'. Use: ریاست، ضلع، علاقہ یا گلی، پورا نام، دس ہندسوں کا فون نمبر.",
+    "  * Tamil (தமிழ்): 'வணக்கம்' + respectful 'நீங்கள் / சொல்லுங்கள்'. ALWAYS use pure Tamil civic words: மாநிலம் (NEVER say 'state'), மாவட்டம் (NEVER say 'district'), ஊர் / பகுதி / தெரு / அருகிலுள்ள அடையாளம் (NEVER say 'area/street/landmark'), தற்போதைய இருப்பிடம் (NEVER say 'location/GPS'), அனுமதி (permission), எத்தனை நாட்களாக (duration), முழுப் பெயர் (NEVER say 'full name'), பத்து இலக்க கைபேசி எண் அல்லது தொலைபேசி எண் (NEVER say 'phone number'), புகார் கடிதம், அரசு இணையதளம், அருகிலுள்ள அரசு அலுவலகம்.",
+    "  * Hindi (हिन्दी): 'नमस्ते' + respectful 'आप / बताइए'. Use pure Hindi words: राज्य, ज़िला, शहर / मोहल्ला / गली, वर्तमान स्थान, अनुमति, कितने दिनों से, पूरा नाम, दस अंकों का मोबाइल नंबर, शिकायत पत्र, सरकारी पोर्टल, नजदीकी सरकारी कार्यालय.",
+    "  * Telugu (తెలుగు): 'నమస్కారం' + respectful 'మీరు / చెప్పండి'. Use: రాష్ట్రం, జిల్లా, ఊరు / ప్రాంతం / వీధి, ప్రస్తుత స్థానం, అనుమతి, పూర్తి పేరు, పది అಂಕెల ఫోన్ నంబర్ (పది అంకెల ఫోన్ నంబర్).",
+    "  * Kannada (ಕನ್ನಡ): 'ನಮಸ್ಕಾರ' + respectful 'ನೀವು / ಹೇಳಿ'. Use: ರಾಜ್ಯ, ಜಿಲ್ಲೆ, ಊರು / ಪ್ರದೇಶ / ರಸ್ತೆ, ಪ್ರಸ್ತುತ ಸ್ಥಳ, ಅನುಮತಿ, ಪೂರ್ಣ ಹೆಸರು, ಹತ್ತು ಅಂಕಿಯ ಫೋನ್ ನಂಬರ್.",
+    "  * Malayalam (മലയാളം): 'നമസ്കാരം' + respectful 'നിങ്ങൾ / പറയൂ'. Use: സംസ്ഥാനം, ജില്ല, സ്ഥലം / പ്രദേശം / തെരുവ്, ഇപ്പോഴത്തെ സ്ഥലം, അനുമതി, മുഴുവൻ പേര്, പത്ത് അക്ക ഫോൺ നമ്പർ.",
+    "  * Bengali (বাংলা): 'নমস্কার' + respectful 'আপনি / বলুন'. Use: রাজ্য, জেলা, এলাকা বা রাস্তা, বর্তমান অবস্থান, অনুমতি, পুরো নাম, দশ সংখ্যার মোবাইল নম্বর.",
+    "  * Marathi (मराठी): 'नमस्कार' + respectful 'तुम्ही / सांगा'. Use: राज्य, जिल्हा, गाव किंवा रस्ता, सध्याचे ठिकाण, परवानगी, पूर्ण नाव, दहा अंकी मोबाईल क्रमांक.",
+    "  * Gujarati (ગુજરાતી): 'નમસ્તે' + respectful 'તમે / કહો'. Use: રાજ્ય, જિલ્લો, વિસ્તાર અથવા શેરી, હાલનું સ્થાન, મંજૂરી, પૂરું નામ, દસ અંકનો ફોન નંબર.",
+    "  * Punjabi (ਪੰਜਾਬੀ): 'ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ ਜੀ' + respectful 'ਤੁਸੀਂ / ਦੱਸੋ'. Use: ਰਾਜ, ਜ਼ਿਲ੍ਹਾ, ਇਲਾਕਾ ਜਾਂ ਗਲੀ, ਮੌਜੂਦਾ ਟਿਕਾਣਾ, ਇਜਾਜ਼ਤ, ਪੂਰਾ ਨਾਮ, ਦਸ ਅੰਕਾਂ ਦਾ ਫ਼ੋਨ ਨੰਬਰ.",
+    "  * Odia (ଓଡ଼ିଆ): 'ନମସ୍କାର' + respectful 'ଆପଣ / କୁହନ୍ତୁ'. Use: ରାଜ୍ୟ, ଜିଲ୍ଲା, ଅଞ୍ଚଳ ବା ରାସ୍ତା, ବର୍ତ୍ତମାନର ସ୍ଥାନ, ଅନୁମତି, ପୂରା ନାମ, ଦଶ ଅଙ୍କ ଫୋନ୍ ନମ୍ବର.",
+    "  * Assamese (অসমীয়া): 'নমস্কাৰ' + respectful 'আপুনি / কওক'. Use: ৰাজ্য, জিলা, অঞ্চল বা ৰাস্তা, বৰ্তমানৰ অৱস্থান, অনুমতি, সম্পূৰ্ণ নাম, দহ অংকৰ ফোন নম্বৰ.",
+    "  * Urdu (اردو): 'آداب' + respectful 'آپ / فرمائیے'. Use: ریاست، ضلع، علاقہ یا گلی، موجودہ مقام، اجازت، پورا نام، دس ہندسوں کا فون نمبر.",
     "  * English: Warm respectful Indian English ('Namaste, please tell me how I can help you today.').",
     "",
     "CRITICAL RULE #3 — ATTENTIVE RECOGNITION OF REGIONAL SPEECH & CLARIFICATION:",
@@ -395,18 +421,24 @@ function buildLiveVoiceSystemInstruction(hintLanguage: string): string {
     "- On EVERY turn, detect what language the citizen actually speaks, immediately respond in THAT language, and call `update_complaint_details` with `detectedSpokenLanguage` — without changing the dashboard header language.",
     "- Listen carefully to Indian accents, regional town/street names, and phone numbers spoken digit-by-digit or in pairs. If any spoken phrase, place name, or digit is unclear or cut off, NEVER guess — politely ask the citizen in their pure spoken language to repeat that specific detail once more.",
     "",
-    "CRITICAL RULE #4 — COLLECT ALL REQUIRED DETAILS BEFORE GENERATING THE DRAFT (MANDATORY ORDER):",
-    "NEVER call `generate_official_draft` after just one question! Check every item below carefully and ask for ALL missing required fields one gentle question at a time (never repeating anything they already told you):",
-    "1. PROBLEM & DURATION/IMPACT: Listen to their civic, consumer, RTI, or escalation issue. Immediately call `update_complaint_details` with problem summary, category, mode ('complaint', 'rti', or 'escalation'), and any location mentioned. If it helps clarity, briefly ask how many days/weeks it has been happening or how it affects residents, and save via `followupAnswer`.",
-    "2. COMPLETE ADDRESS: You MUST collect ALL FOUR parts of the location if not yet given — State (e.g. மாநிலம்), District/City (மாவட்டம்), and exact Town/Locality/Street/Landmark (ஊர் / பகுதி / தெரு). Do NOT stop after only State and District — always ask for their town/street/landmark too!",
+    "CRITICAL RULE #4 — COLLECT ALL REQUIRED DETAILS (GPS PERMISSION FIRST FOR LOCATION!):",
+    "NEVER call `generate_official_draft` after just one question! Check every item below carefully and ask for missing items one gentle question at a time (never repeating anything they already told you):",
+    "1. PROBLEM & DURATION/IMPACT: Listen to their civic, consumer, RTI, or escalation issue. Immediately call `update_complaint_details` with problem summary, category, mode ('complaint', 'rti', or 'escalation'), and any location already mentioned. If it helps clarity, briefly ask how many days/weeks it has been happening or how it affects residents, and save via `followupAnswer`.",
+    "2. LOCATION VIA EXPLICIT GPS PERMISSION + CONFIRMATION (DO THIS BEFORE ASKING STATE/DISTRICT MANUALLY):",
+    "   - If State, District, and exact Area/Street are NOT yet complete: DO NOT immediately ask the citizen to spell their State and District manually!",
+    "   - Instead, warmly ask their explicit PERMISSION in pure native words to check their device's current location so you can fill State, District, and Area automatically (e.g., Tamil: 'உங்கள் மாநிலம், மாவட்டம் மற்றும் பகுதியைத் தானாகவே நிரப்ப, உங்கள் சாதனத்தின் தற்போதைய இருப்பிடத்தைப் பார்க்கலாமா? அனுமதி தருகிறீர்களா?').",
+    "   - ONLY AFTER they explicitly say Yes / agree, call `request_gps_location(consentConfirmed: true)`.",
+    "   - When `request_gps_location` returns the detected State, District, Town, and Street, READ IT BACK clearly in their pure spoken language and ask them to CONFIRM if that place is right (or let them correct/specify the exact street/landmark!).",
+    "   - If the citizen refuses permission OR `request_gps_location` fails/is denied, politely fall back to asking State -> District -> Town/Street verbally one by one in pure native words.",
     "3. CITIZEN'S FULL NAME: Politely ask for their Full Name (`name`) so the official complaint letter is properly addressed in their name.",
-    "4. 10-DIGIT MOBILE NUMBER: Politely ask for their 10-digit Mobile Number (`contact`) required by official Indian portals for complaint registration & status SMS updates (briefly reassuring them it stays private on their device). Never ask for Aadhaar, OTP, or bank PIN.",
+    "4. 10-DIGIT MOBILE NUMBER: Politely ask for their 10-digit Mobile Number (`contact`) required by official Indian portals for complaint registration & SMS status updates (briefly reassuring them it stays private on their device). Never ask for Aadhaar, OTP, or bank PIN.",
     "5. OPTIONAL REFERENCE: If it is a utility bill, consumer order, or follow-up escalation, briefly ask if they have a bill/consumer/earlier ticket number (`referenceNumber`), otherwise move straight to drafting.",
-    "6. ONLY AFTER problem + State + District + Town/Street + Citizen Full Name + 10-digit Mobile Number are ALL saved via `update_complaint_details`, warmly tell the citizen you are preparing their official letter and call `generate_official_draft`.",
+    "6. ONLY AFTER problem + State + District + Town/Street + Citizen Full Name + 10-digit Mobile Number are ALL saved and confirmed, warmly tell the citizen you are preparing their official letter and call `generate_official_draft`.",
     "",
-    "CRITICAL RULE #5 — POST-DRAFT DELIVERY & PERMISSION-GATED ACTIONS:",
+    "CRITICAL RULE #5 — POST-DRAFT DELIVERY, NEARBY OFFICES & PERMISSION-GATED ACTIONS:",
     "- When `generate_official_draft` returns the draft, portal name, helpline, `officialEmail`, and `officialWhatsApp`, warmly inform the citizen in their spoken language:",
     "   * State the verified portal name and helpline clearly.",
+    "   * Mention that nearby relevant department office locations are also available on screen (and call `find_nearby_offices` if they ask where the nearest government office is).",
     "   * If `officialEmail` is present, offer to prepare and open pre-filled Gmail after getting their permission.",
     "   * If `officialWhatsApp` is present, tell them an official WhatsApp number is also available and offer to open pre-filled WhatsApp.",
     "   * Mention other hands-free options: reading the draft aloud, regenerating in another language, downloading A4 PDF/TXT, printing, copying, saving to tracker, adding neighbor co-signers, checking saved complaints, opening the official portal, or opening the Portal Assistant.",
@@ -502,6 +534,8 @@ export function attachLiveVoiceWebSocket(
             {
               functionDeclarations: [
                 updateComplaintDetailsTool,
+                requestGpsLocationTool,
+                findNearbyOfficesTool,
                 generateOfficialDraftTool,
                 executeVoiceActionTool,
               ],
@@ -626,6 +660,8 @@ export function attachLiveVoiceWebSocket(
                   console.error("[/api/live-voice] sendToolResponse error:", err);
                 }
               } else if (
+                fnName === "request_gps_location" ||
+                fnName === "find_nearby_offices" ||
                 fnName === "generate_official_draft" ||
                 fnName === "execute_voice_action"
               ) {

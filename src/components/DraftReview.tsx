@@ -40,6 +40,7 @@ import type {
   ComplaintFormState,
   DraftResponse,
   EvidenceAttachment,
+  GpsLocationResult,
   PortalGuidance,
 } from "../types";
 import { resolveEffectiveDistrict } from "../utils/api";
@@ -50,6 +51,7 @@ import {
   type DirectChannelType,
 } from "./DirectSubmitPermissionModal";
 import { EvidenceToolsPanel } from "./EvidenceToolsPanel";
+import { NearbyOfficesSection } from "./NearbyOfficesSection";
 import { SubmissionGuideModal } from "./SubmissionGuideModal";
 
 interface DraftReviewProps {
@@ -77,6 +79,7 @@ interface DraftReviewProps {
   onCoSignersChange: (next: CoSignerEntry[]) => void;
   isSavedToTracker: boolean;
   onSaveToTracker: () => void;
+  onGpsLocationResolved?: (result: GpsLocationResult) => void;
 }
 
 function isSafeHttpsUrl(url: string): boolean {
@@ -148,6 +151,7 @@ export function DraftReview({
   onCoSignersChange,
   isSavedToTracker,
   onSaveToTracker,
+  onGpsLocationResolved,
 }: DraftReviewProps) {
   const [copied, setCopied] = useState(false);
   const [sharedPdfNotice, setSharedPdfNotice] = useState(false);
@@ -1120,6 +1124,15 @@ export function DraftReview({
           {portalGuidance.verificationNote}
         </p>
       </section>
+
+      {/* Nearest Relevant Department Offices Locator */}
+      <NearbyOfficesSection
+        form={form}
+        userLanguage={userLanguage}
+        suggestedAuthority={draftData.suggestedAuthority}
+        portalGuidance={portalGuidance}
+        onGpsLocationResolved={onGpsLocationResolved}
+      />
 
       {/* Dedicated Next Steps, Documents Checklist, Evidence Compressor & Bilingual Portal Sheet */}
       <section

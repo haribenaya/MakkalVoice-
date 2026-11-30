@@ -1,10 +1,11 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   AudioLines,
   BookmarkPlus,
   CheckCircle2,
   Circle,
+  Crosshair,
   ExternalLink,
   FileCheck2,
   FileDown,
@@ -26,6 +27,7 @@ import {
 import { getCivicShowcaseStrings } from "../data/civicShowcaseTranslations";
 import { LANGUAGES } from "../data/languages";
 import { getLocalizedDistrictName, getLocalizedStateName } from "../data/localizedLocations";
+import { getNearbyOfficesStrings } from "../data/nearbyOfficesTranslations";
 import type { UiStrings } from "../data/translations";
 import { getVoiceFlowStrings } from "../data/voiceFlowTranslations";
 import type {
@@ -75,6 +77,8 @@ interface LiveVoiceFlowModalProps {
     spokenLanguage: string,
     args?: Record<string, unknown>,
   ) => Promise<LiveVoiceCommandResult>;
+  onRequestGpsLocation: (spokenLanguage: string) => Promise<LiveVoiceCommandResult>;
+  onFindNearbyOffices: (spokenLanguage: string) => Promise<LiveVoiceCommandResult>;
   onOpenDraftScreen: () => void;
 }
 
@@ -116,11 +120,16 @@ export function LiveVoiceFlowModal({
   onIntakeUpdate,
   onGenerateDraftCommand,
   onExecuteVoiceAction,
+  onRequestGpsLocation,
+  onFindNearbyOffices,
   onOpenDraftScreen,
 }: LiveVoiceFlowModalProps) {
   const vf = getVoiceFlowStrings(dashboardLanguage);
   const cs = getCivicShowcaseStrings(dashboardLanguage);
+  const ns = getNearbyOfficesStrings(dashboardLanguage);
   const transcriptEndRef = useRef<HTMLDivElement | null>(null);
+  const [gpsDetecting, setGpsDetecting] = useState(false);
+  const [gpsError, setGpsError] = useState<string | null>(null);
 
   const live = useLiveVoiceFlow({
     hintLanguage: dashboardLanguage,
@@ -128,6 +137,8 @@ export function LiveVoiceFlowModal({
     onIntakeUpdate,
     onGenerateDraftCommand,
     onExecuteVoiceAction,
+    onRequestGpsLocation,
+    onFindNearbyOffices,
     onSessionClosedByVoice: () => {
       onClose();
     },
@@ -195,6 +206,35 @@ export function LiveVoiceFlowModal({
     live.stopSession();
     onClose();
     onOpenDraftScreen();
+  };
+
+  const handleTapShareLocation = async () => {
+    if (gpsDetecting) return;
+    setGpsError(null);
+    setGpsDetecting(true);
+    try {
+      const result = await onRequestGpsLocation(spokenLang);
+      if (result.success) {
+        const parts = [
+          typeof result.street === "string" ? result.street : "",
+          typeof result.town === "string" ? result.town : "",
+          typeof result.district === "string" ? result.district : "",
+          typeof result.state === "string" ? result.state : "",
+          typeof result.pincode === "string" ? result.pincode : "",
+        ].filter(Boolean);
+        if (parts.length > 0) {
+          live.sendTextTurn(
+            `I shared my current GPS location: ${parts.join(", ")}. Please read it back and confirm it with me.`,
+          );
+        }
+      } else if (typeof result.error === "string" && result.error.trim()) {
+        setGpsError(result.error);
+      } else {
+        setGpsError(ns.gpsPermissionDenied);
+      }
+    } finally {
+      setGpsDetecting(false);
+    }
   };
 
   // Reactive 7-bar audio level visual reflecting real microphone level or AI speech playback
@@ -560,7 +600,7 @@ export function LiveVoiceFlowModal({
                 })()}
 
                 {/* 2. Location */}
-                <div className="p-3 rounded-xl bg-white border border-slate-200/90">
+                <div className="p-3 rounded-xl bg-white border border-slate-200/90 space-y-2">
                   <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-800">
                     <span className="inline-flex items-center gap-2">
                       <MapPin className="w-4 h-4 text-blue-700 shrink-0" aria-hidden="true" />
@@ -573,12 +613,36 @@ export function LiveVoiceFlowModal({
                     )}
                   </div>
                   <p
-                    className={`mt-1 ps-6 text-xs leading-relaxed ${
+                    className={`ps-6 text-xs leading-relaxed ${
                       hasLocation ? "text-slate-700" : "text-slate-400"
                     }`}
                   >
                     {hasLocation ? locationSummary : vf.waitingToHear}
                   </p>
+                  <div className="ps-6">
+                    <button
+                      type="button"
+                      onClick={() => void handleTapShareLocation()}
+                      disabled={gpsDetecting || live.status === "connecting" || live.status === "error"}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors disabled:opacity-50"
+                    >
+                      {gpsDetecting ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
+                      ) : (
+                        <Crosshair className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      )}
+                      <span>
+                        {gpsDetecting
+                          ? ns.liveDetectingLocation
+                          : typeof form.gpsLat === "number" && typeof form.gpsLng === "number"
+                            ? ns.liveLocationConfirmed
+                            : ns.liveShareLocationBtn}
+                      </span>
+                    </button>
+                    {gpsError && (
+                      <p className="mt-1 text-[11px] text-amber-800 leading-snug">{gpsError}</p>
+                    )}
+                  </div>
                 </div>
 
                 {/* 3. Citizen Name & Phone */}

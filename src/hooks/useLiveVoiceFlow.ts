@@ -28,6 +28,8 @@ export interface LiveIntakePatch {
   town?: string;
   street?: string;
   pincode?: string;
+  gpsLat?: number;
+  gpsLng?: number;
   name?: string;
   contact?: string;
   referenceNumber?: string;
@@ -61,6 +63,8 @@ interface UseLiveVoiceFlowOptions {
     spokenLanguage: string,
     args?: Record<string, unknown>,
   ) => Promise<LiveVoiceCommandResult>;
+  onRequestGpsLocation?: (spokenLanguage: string) => Promise<LiveVoiceCommandResult>;
+  onFindNearbyOffices?: (spokenLanguage: string) => Promise<LiveVoiceCommandResult>;
   onSessionClosedByVoice?: () => void;
 }
 
@@ -124,6 +128,8 @@ export function useLiveVoiceFlow({
   onIntakeUpdate,
   onGenerateDraftCommand,
   onExecuteVoiceAction,
+  onRequestGpsLocation,
+  onFindNearbyOffices,
   onSessionClosedByVoice,
 }: UseLiveVoiceFlowOptions) {
   const [status, setStatus] = useState<LiveVoiceStatus>("idle");
@@ -157,12 +163,16 @@ export function useLiveVoiceFlow({
   const onIntakeUpdateRef = useRef(onIntakeUpdate);
   const onGenerateDraftRef = useRef(onGenerateDraftCommand);
   const onExecuteActionRef = useRef(onExecuteVoiceAction);
+  const onRequestGpsRef = useRef(onRequestGpsLocation);
+  const onFindNearbyOfficesRef = useRef(onFindNearbyOffices);
   const onSessionClosedRef = useRef(onSessionClosedByVoice);
   const uiLangRef = useRef(uiLanguage);
 
   onIntakeUpdateRef.current = onIntakeUpdate;
   onGenerateDraftRef.current = onGenerateDraftCommand;
   onExecuteActionRef.current = onExecuteVoiceAction;
+  onRequestGpsRef.current = onRequestGpsLocation;
+  onFindNearbyOfficesRef.current = onFindNearbyOffices;
   onSessionClosedRef.current = onSessionClosedByVoice;
   uiLangRef.current = uiLanguage;
   statusRef.current = status;
@@ -599,6 +609,43 @@ export function useLiveVoiceFlow({
                 }, 2600);
                 return;
               }
+            } else if (fnName === "request_gps_location") {
+              const consentConfirmed = Boolean(args.consentConfirmed);
+              if (!consentConfirmed) {
+                result = {
+                  success: false,
+                  error:
+                    "GPS consent was not confirmed by the citizen. Ask permission first or ask their location verbally.",
+                };
+              } else if (onRequestGpsRef.current) {
+                try {
+                  result = await onRequestGpsRef.current(
+                    detectedLangRef.current || hintLanguage,
+                  );
+                } catch (err) {
+                  result = {
+                    success: false,
+                    error: resolveLocalizedErrorMessage(err, uiLangRef.current),
+                  };
+                }
+              } else {
+                result = { success: false, error: "GPS detection handler is not available." };
+              }
+            } else if (fnName === "find_nearby_offices") {
+              if (onFindNearbyOfficesRef.current) {
+                try {
+                  result = await onFindNearbyOfficesRef.current(
+                    detectedLangRef.current || hintLanguage,
+                  );
+                } catch (err) {
+                  result = {
+                    success: false,
+                    error: resolveLocalizedErrorMessage(err, uiLangRef.current),
+                  };
+                }
+              } else {
+                result = { success: false, error: "Nearby office lookup handler is not available." };
+              }
             }
 
             if (wsRef.current?.readyState === WebSocket.OPEN) {
@@ -684,6 +731,14 @@ export function useLiveVoiceFlow({
     }
   }, []);
 
+  const sendTextTurn = useCallback((text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: "text", text: trimmed }));
+    }
+  }, []);
+
   useEffect(() => {
     return () => {
       teardownResources();
@@ -702,5 +757,6 @@ export function useLiveVoiceFlow({
     startSession,
     stopSession,
     toggleMicPause,
+    sendTextTurn,
   };
 }

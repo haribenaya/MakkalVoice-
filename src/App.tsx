@@ -68,7 +68,9 @@ import {
   requestEscalationDraft,
   requestEvidenceScan,
   requestFollowupQuestion,
+  requestNearbyOffices,
   requestPortalAssistantChat,
+  requestReverseGeocode,
   requestVoiceExtraction,
   resolveEffectiveDistrict,
 } from "./utils/api";
@@ -417,7 +419,7 @@ export default function App() {
           nextState,
           result.district,
         );
-        return {
+        const updated: ComplaintFormState = {
           ...prev,
           state: nextState,
           district,
@@ -428,6 +430,8 @@ export default function App() {
           gpsLat: result.lat,
           gpsLng: result.lng,
         };
+        formRef.current = updated;
+        return updated;
       });
     },
     [applyDistrictToForm],
@@ -1163,6 +1167,8 @@ export default function App() {
           town: patch.town || prev.town,
           street: patch.street || prev.street,
           pincode: patch.pincode || prev.pincode,
+          gpsLat: patch.gpsLat ?? prev.gpsLat,
+          gpsLng: patch.gpsLng ?? prev.gpsLng,
           name: patch.name || prev.name,
           contact: patch.contact || prev.contact,
           referenceNumber: patch.referenceNumber || prev.referenceNumber,
@@ -1188,6 +1194,121 @@ export default function App() {
       setFieldErrors({});
     },
     [applyDistrictToForm],
+  );
+
+  const handleLiveRequestGpsLocation = useCallback(
+    async (_spokenLanguage: string): Promise<LiveVoiceCommandResult> => {
+      if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
+        return {
+          success: false,
+          error:
+            "Browser GPS geolocation is unavailable on this device. Politely ask the citizen to speak their State, District, and Town/Street instead.",
+        };
+      }
+
+      const coords = await new Promise<{ lat: number; lng: number; denied?: boolean } | null>(
+        (resolve) => {
+          navigator.geolocation.getCurrentPosition(
+            (pos) =>
+              resolve({
+                lat: pos.coords.latitude,
+                lng: pos.coords.longitude,
+              }),
+            (err) =>
+              resolve({
+                lat: 0,
+                lng: 0,
+                denied: err.code === err.PERMISSION_DENIED,
+              }),
+            {
+              enableHighAccuracy: true,
+              timeout: 12_000,
+              maximumAge: 30_000,
+            },
+          );
+        },
+      );
+
+      if (!coords || coords.denied || (coords.lat === 0 && coords.lng === 0)) {
+        return {
+          success: false,
+          permissionDenied: Boolean(coords?.denied),
+          error:
+            "Location permission was denied or GPS signal was unavailable. Politely ask the citizen to say their State, District, and Town or Street in their language.",
+        };
+      }
+
+      try {
+        const geo = await requestReverseGeocode(coords.lat, coords.lng);
+        handleGpsLocationResolved(geo);
+        showLiveToast(it.locationDetectedSuccess);
+        return {
+          success: true,
+          state: geo.state,
+          district: geo.district,
+          town: geo.town,
+          street: geo.street,
+          pincode: geo.pincode,
+          formattedAddress: geo.formattedAddress,
+          lat: geo.lat,
+          lng: geo.lng,
+          instruction:
+            "Read back the detected State, District, and Town/Street clearly in the citizen's spoken language and ask them to confirm if it is correct.",
+        };
+      } catch {
+        // Still store GPS coords even if reverse-geocoding failed
+        handleGpsLocationResolved({
+          lat: coords.lat,
+          lng: coords.lng,
+          state: formRef.current.state,
+          district: resolveEffectiveDistrict(formRef.current),
+          town: formRef.current.town,
+          street: formRef.current.street,
+          pincode: formRef.current.pincode,
+          formattedAddress: "",
+        });
+        return {
+          success: false,
+          error:
+            "GPS coordinates were captured, but address lookup failed. Politely ask the citizen to tell you their State, District, and Town/Street.",
+        };
+      }
+    },
+    [handleGpsLocationResolved, it.locationDetectedSuccess, showLiveToast],
+  );
+
+  const handleLiveFindNearbyOffices = useCallback(
+    async (_spokenLanguage: string): Promise<LiveVoiceCommandResult> => {
+      const latestForm = formRef.current;
+      const guidance = portalGuidanceRef.current;
+      try {
+        const res = await requestNearbyOffices(latestForm, {
+          suggestedAuthority: draftDataRef.current?.suggestedAuthority,
+          primaryPortalId: guidance.primary.id,
+          portalName: guidance.primary.name,
+          portalHelpline: guidance.primary.helpline,
+        });
+        return {
+          success: true,
+          departmentLabel: res.departmentLabel,
+          locationLabel: res.locationLabel,
+          source: res.source,
+          offices: res.offices.slice(0, 3).map((office) => ({
+            name: office.name,
+            address: office.address,
+            distanceKm: office.distanceKm,
+            phone: office.phone ?? "",
+            openNow: office.openNow,
+          })),
+        };
+      } catch (err) {
+        return {
+          success: false,
+          error: resolveLocalizedErrorMessage(err, latestForm.language),
+        };
+      }
+    },
+    [],
   );
 
   const handleLiveGenerateDraftCommand = useCallback(
@@ -1989,6 +2110,7 @@ export default function App() {
                   onCoSignersChange={setCoSigners}
                   isSavedToTracker={activeSavedId !== null}
                   onSaveToTracker={handleSaveToTracker}
+                  onGpsLocationResolved={handleGpsLocationResolved}
                 />
               )}
             </>
@@ -2355,6 +2477,8 @@ export default function App() {
           onIntakeUpdate={handleLiveIntakeUpdate}
           onGenerateDraftCommand={handleLiveGenerateDraftCommand}
           onExecuteVoiceAction={handleLiveExecuteVoiceAction}
+          onRequestGpsLocation={handleLiveRequestGpsLocation}
+          onFindNearbyOffices={handleLiveFindNearbyOffices}
           onOpenDraftScreen={() => {
             setDashboardTab("write");
             if (draftDataRef.current) {

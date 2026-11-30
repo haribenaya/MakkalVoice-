@@ -588,7 +588,81 @@ async function startServer() {
     });
   });
 
-  // Innovation 2: Server-side Google Maps Geocoding REST API proxy (reverse geocode GPS pin -> Indian address)
+  // Helper: reverse geocode via OpenStreetMap Nominatim when Google Maps key is unavailable or denied
+  async function reverseGeocodeViaNominatim(lat: number, lng: number) {
+    const url = new URL("https://nominatim.openstreetmap.org/reverse");
+    url.searchParams.set("format", "jsonv2");
+    url.searchParams.set("lat", lat.toFixed(6));
+    url.searchParams.set("lon", lng.toFixed(6));
+    url.searchParams.set("addressdetails", "1");
+    url.searchParams.set("zoom", "18");
+    url.searchParams.set("accept-language", "en");
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10_000);
+    try {
+      const nomRes = await fetch(url.toString(), {
+        headers: {
+          "User-Agent": "MakkalVoice-CivicAssist/1.0 (+https://pgportal.gov.in)",
+          Accept: "application/json",
+        },
+        signal: controller.signal,
+      });
+      if (!nomRes.ok) return null;
+      const nom = (await nomRes.json()) as {
+        display_name?: string;
+        address?: Record<string, string | undefined>;
+      };
+      const addr = nom.address;
+      if (!addr) return null;
+
+      const rawState = addr.state || addr.region || "";
+      const rawDistrict = (
+        addr.state_district ||
+        addr.county ||
+        addr.city ||
+        ""
+      )
+        .replace(/\s+district$/i, "")
+        .trim();
+      const town = cleanText(
+        addr.suburb ||
+          addr.town ||
+          addr.village ||
+          addr.city_district ||
+          addr.city ||
+          addr.municipality ||
+          "",
+        120,
+      );
+      const streetParts = [
+        addr.house_number,
+        addr.road || addr.pedestrian || addr.residential,
+        addr.neighbourhood || addr.quarter,
+      ]
+        .map((s) => cleanText(s ?? "", 90))
+        .filter((v, idx, arr) => v && v.toLowerCase() !== town.toLowerCase() && arr.indexOf(v) === idx);
+
+      const pincode = cleanText(addr.postcode ?? "", 16).replace(/\D/g, "").slice(0, 6);
+
+      return {
+        lat,
+        lng,
+        state: matchCanonicalIndianState(rawState),
+        district: rawDistrict,
+        town,
+        street: streetParts.join(", ").slice(0, 180),
+        pincode,
+        formattedAddress: cleanText(nom.display_name ?? "", 260),
+      };
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  // Innovation 2: Server-side Geocoding Proxy (Google Maps Geocoding REST API primary, Nominatim fallback when unconfigured)
   app.post("/api/reverse-geocode", async (req, res) => {
     try {
       const body = (req.body ?? {}) as { lat?: unknown; lng?: unknown };
@@ -601,103 +675,568 @@ async function startServer() {
       }
 
       const mapsKey = getMapsApiKey();
-      if (!mapsKey) {
-        res.status(503).json({ error: "Google Maps API key is not configured on the server." });
-        return;
-      }
+      if (mapsKey) {
+        const url = new URL("https://maps.googleapis.com/maps/api/geocode/json");
+        url.searchParams.set("latlng", `${lat.toFixed(6)},${lng.toFixed(6)}`);
+        url.searchParams.set("language", "en");
+        url.searchParams.set("region", "in");
+        url.searchParams.set("key", mapsKey);
 
-      const url = new URL("https://maps.googleapis.com/maps/api/geocode/json");
-      url.searchParams.set("latlng", `${lat.toFixed(6)},${lng.toFixed(6)}`);
-      url.searchParams.set("language", "en");
-      url.searchParams.set("region", "in");
-      url.searchParams.set("key", mapsKey);
-
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 12_000);
-      let geoRes: globalThis.Response;
-      try {
-        geoRes = await fetch(url.toString(), { signal: controller.signal });
-      } finally {
-        clearTimeout(timeout);
-      }
-
-      if (geoRes.status === 429) {
-        res.status(429).json({
-          code: "GMP_QUOTA_EXCEEDED",
-          error: "Google Maps daily demo quota has been exceeded. Please select location manually.",
-        });
-        return;
-      }
-
-      const data = (await geoRes.json()) as {
-        status?: string;
-        error_message?: string;
-        results?: Array<{
-          formatted_address?: string;
-          address_components?: Array<{
-            long_name?: string;
-            short_name?: string;
-            types?: string[];
-          }>;
-        }>;
-      };
-
-      if (
-        data.status === "OVER_QUERY_LIMIT" ||
-        data.status === "OVER_DAILY_LIMIT" ||
-        /quota|RESOURCE_EXHAUSTED/i.test(data.error_message ?? "")
-      ) {
-        res.status(429).json({
-          code: "GMP_QUOTA_EXCEEDED",
-          error: "Google Maps daily demo quota has been exceeded. Please select location manually.",
-        });
-        return;
-      }
-
-      if (data.status !== "OK" || !Array.isArray(data.results) || data.results.length === 0) {
-        res.status(404).json({
-          error: "Could not resolve an address for this map pin. Try moving the pin closer to a road or town.",
-        });
-        return;
-      }
-
-      const primary = data.results[0];
-      const components = Array.isArray(primary.address_components) ? primary.address_components : [];
-      const findComponent = (...types: string[]): string => {
-        for (const t of types) {
-          const match = components.find((c) => Array.isArray(c.types) && c.types.includes(t));
-          if (match?.long_name) return cleanText(match.long_name, 120);
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 12_000);
+        let geoRes: globalThis.Response;
+        try {
+          geoRes = await fetch(url.toString(), { signal: controller.signal });
+        } finally {
+          clearTimeout(timeout);
         }
-        return "";
-      };
 
-      const rawState = findComponent("administrative_area_level_1");
-      const rawDistrict = findComponent("administrative_area_level_2", "administrative_area_level_3")
-        .replace(/\s+district$/i, "")
-        .trim();
-      const locality = findComponent("locality", "sublocality_level_1", "administrative_area_level_3");
-      const sublocality = findComponent("sublocality_level_2", "sublocality_level_1", "neighborhood");
-      const route = findComponent("route");
-      const premise = findComponent("premise", "street_number", "point_of_interest");
-      const pincode = findComponent("postal_code").replace(/\D/g, "").slice(0, 6);
+        if (geoRes.status === 429) {
+          res.status(429).json({
+            code: "GMP_QUOTA_EXCEEDED",
+            error: "Google Maps daily demo quota has been exceeded. Please select location manually.",
+          });
+          return;
+        }
 
-      const streetParts = [premise, route, sublocality].filter(
-        (v, idx, arr) => v && v.toLowerCase() !== locality.toLowerCase() && arr.indexOf(v) === idx,
-      );
+        const data = (await geoRes.json()) as {
+          status?: string;
+          error_message?: string;
+          results?: Array<{
+            formatted_address?: string;
+            address_components?: Array<{
+              long_name?: string;
+              short_name?: string;
+              types?: string[];
+            }>;
+          }>;
+        };
 
-      res.json({
-        lat,
-        lng,
-        state: matchCanonicalIndianState(rawState),
-        district: rawDistrict,
-        town: locality || sublocality,
-        street: streetParts.join(", ").slice(0, 180),
-        pincode,
-        formattedAddress: cleanText(primary.formatted_address, 260),
+        if (
+          data.status === "OVER_QUERY_LIMIT" ||
+          data.status === "OVER_DAILY_LIMIT" ||
+          /quota|RESOURCE_EXHAUSTED/i.test(data.error_message ?? "")
+        ) {
+          res.status(429).json({
+            code: "GMP_QUOTA_EXCEEDED",
+            error: "Google Maps daily demo quota has been exceeded. Please select location manually.",
+          });
+          return;
+        }
+
+        if (data.status === "OK" && Array.isArray(data.results) && data.results.length > 0) {
+          const primary = data.results[0];
+          const components = Array.isArray(primary.address_components) ? primary.address_components : [];
+          const findComponent = (...types: string[]): string => {
+            for (const t of types) {
+              const match = components.find((c) => Array.isArray(c.types) && c.types.includes(t));
+              if (match?.long_name) return cleanText(match.long_name, 120);
+            }
+            return "";
+          };
+
+          const rawState = findComponent("administrative_area_level_1");
+          const rawDistrict = findComponent("administrative_area_level_2", "administrative_area_level_3")
+            .replace(/\s+district$/i, "")
+            .trim();
+          const locality = findComponent("locality", "sublocality_level_1", "administrative_area_level_3");
+          const sublocality = findComponent("sublocality_level_2", "sublocality_level_1", "neighborhood");
+          const route = findComponent("route");
+          const premise = findComponent("premise", "street_number", "point_of_interest");
+          const pincode = findComponent("postal_code").replace(/\D/g, "").slice(0, 6);
+
+          const streetParts = [premise, route, sublocality].filter(
+            (v, idx, arr) => v && v.toLowerCase() !== locality.toLowerCase() && arr.indexOf(v) === idx,
+          );
+
+          res.json({
+            lat,
+            lng,
+            state: matchCanonicalIndianState(rawState),
+            district: rawDistrict,
+            town: locality || sublocality,
+            street: streetParts.join(", ").slice(0, 180),
+            pincode,
+            formattedAddress: cleanText(primary.formatted_address, 260),
+          });
+          return;
+        }
+      }
+
+      // Clean fallback when Google Maps key is absent or unavailable in standalone Docker/local mode
+      const nomResult = await reverseGeocodeViaNominatim(lat, lng);
+      if (nomResult && (nomResult.state || nomResult.district || nomResult.town || nomResult.formattedAddress)) {
+        res.json(nomResult);
+        return;
+      }
+
+      res.status(404).json({
+        error: "Could not resolve an address for this GPS location. Please share your State and District verbally or select them manually.",
       });
     } catch (error) {
       console.error("[/api/reverse-geocode] error:", error);
       res.status(502).json({ error: "Could not detect address from coordinates right now. Please try again." });
+    }
+  });
+
+  // Extra Feature: Nearby Responsible Department Offices (Places API New -> Gemini Maps Grounding -> Verified Maps Search Shortcuts)
+  function haversineDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+    const toRad = (deg: number) => (deg * Math.PI) / 180;
+    const R = 6371;
+    const dLat = toRad(lat2 - lat1);
+    const dLon = toRad(lon2 - lon1);
+    const a =
+      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    return Math.round(R * c * 10) / 10;
+  }
+
+  function buildDepartmentOfficeDescriptor(params: {
+    complaint: string;
+    category: ComplaintCategory;
+    suggestedAuthority: string;
+    primaryPortalId: string;
+    state: string;
+    district: string;
+    town: string;
+  }): { searchRole: string; departmentLabel: string; backupOfficeLabel: string } {
+    const text = `${params.complaint} ${params.suggestedAuthority}`.toLowerCase();
+    const isTN = params.state === "Tamil Nadu";
+    const isChennai = /chennai/i.test(params.district) || /chennai/i.test(params.town);
+    const isKarnataka = params.state === "Karnataka";
+    const isBengaluru = /bengaluru|bangalore/i.test(params.district) || /bengaluru|bangalore/i.test(params.town);
+    const isMH = params.state === "Maharashtra";
+
+    if (/(drain|drainage|sewage|sewer|gutter|manhole|water|pipe|drinking|கழிவுநீர்|சாக்கடை|குடிநீர்|पानी|नाली)/.test(text)) {
+      if (isChennai) {
+        return {
+          searchRole: "CMWSSB Metro Water Depot Area Office",
+          departmentLabel: "CMWSSB Metro Water & Sewerage Area Office",
+          backupOfficeLabel: "Greater Chennai Corporation Zonal Office",
+        };
+      }
+      if (isBengaluru) {
+        return {
+          searchRole: "BWSSB Water Supply and Sewerage Office",
+          departmentLabel: "BWSSB / Municipal Drainage & Water Office",
+          backupOfficeLabel: "BBMP Ward Office",
+        };
+      }
+      if (isTN) {
+        return {
+          searchRole: "TWAD Board Municipal Water Supply and Drainage Office",
+          departmentLabel: "Municipal Water & Drainage / TWAD Board Office",
+          backupOfficeLabel: "Municipal Corporation / Town Panchayat Office",
+        };
+      }
+      return {
+        searchRole: "Municipal Corporation Water Supply and Drainage Office",
+        departmentLabel: "Municipal Water & Drainage Department Office",
+        backupOfficeLabel: "District Collectorate Public Grievance Cell",
+      };
+    }
+
+    if (/(electric|power|eb|current|voltage|transformer|wire|pole|tangedco|bescom|மின்|கரண்ட்|बिजली)/.test(text)) {
+      if (isTN) {
+        return {
+          searchRole: "TANGEDCO TNEB Section Office",
+          departmentLabel: "TANGEDCO / TNEB Section Office",
+          backupOfficeLabel: "TANGEDCO Divisional Engineer Office",
+        };
+      }
+      if (isKarnataka) {
+        return {
+          searchRole: "BESCOM Sub-Division Electricity Office",
+          departmentLabel: "BESCOM / State Electricity Office",
+          backupOfficeLabel: "District Consumer Grievance Cell",
+        };
+      }
+      if (isMH) {
+        return {
+          searchRole: "MSEDCL Mahavitaran Electricity Office",
+          departmentLabel: "Mahavitaran (MSEDCL) Section Office",
+          backupOfficeLabel: "District Collectorate",
+        };
+      }
+      return {
+        searchRole: "Electricity Board Section Office",
+        departmentLabel: "Local Electricity Supply / Sub-Division Office",
+        backupOfficeLabel: "Municipal Corporation Office",
+      };
+    }
+
+    if (/(road|pothole|streetlight|garbage|waste|sanitation|mosquito|park|சாலை|குப்பை|தெருவிளக்கு|सड़क|कचरा)/.test(text)) {
+      return {
+        searchRole: isChennai
+          ? "Greater Chennai Corporation Zonal Division Office"
+          : isBengaluru
+            ? "BBMP Zonal Ward Office"
+            : "Municipal Corporation Ward Office",
+        departmentLabel: "Municipal Corporation / Panchayat Ward Office",
+        backupOfficeLabel: "District Collectorate Office",
+      };
+    }
+
+    if (/(cyber|scam|fraud|police|theft|assault|harass|station|காவல்|पुलिस)/.test(text) || params.category === "Public Safety") {
+      return {
+        searchRole: /(cyber|scam|otp|upi)/.test(text) ? "Cyber Crime Police Station" : "Police Station",
+        departmentLabel: /(cyber|scam|otp|upi)/.test(text) ? "Nearest Cyber Crime Police Station" : "Nearest Police Station",
+        backupOfficeLabel: "Superintendent / Commissioner of Police Office",
+      };
+    }
+
+    if (/(consumer|refund|overcharge|warranty|ecommerce|defective|नுகர்வோர்|उपभोक्ता)/.test(text) || params.category === "Consumer Complaints") {
+      return {
+        searchRole: "District Consumer Disputes Redressal Commission",
+        departmentLabel: "District Consumer Forum / Grievance Redressal Office",
+        backupOfficeLabel: "District Collectorate",
+      };
+    }
+
+    if (/(ration|pension|aadhaar|certificate|patta|revenue|taluk|tahsildar|ரேஷன்|வட்டாட்சியர்|राशन|तहसील)/.test(text) || params.category === "Government Services") {
+      return {
+        searchRole: "Taluk Office Tahsildar Revenue Office",
+        departmentLabel: "Taluk / Revenue / Civil Supplies Office",
+        backupOfficeLabel: "District Collectorate e-Sevai / CSC Center",
+      };
+    }
+
+    if (/(legal|court|lawyer|lok adalat)/.test(text) || params.category === "Legal Assistance") {
+      return {
+        searchRole: "District Legal Services Authority DLSA Court Complex",
+        departmentLabel: "District Legal Services Authority (Free Legal Aid)",
+        backupOfficeLabel: "District Court Complex",
+      };
+    }
+
+    if (/(rail|train|station|irctc)/.test(text) || params.primaryPortalId === "railmadad") {
+      return {
+        searchRole: "Railway Station Master Grievance Office",
+        departmentLabel: "Nearest Railway Station Master / Grievance Cell",
+        backupOfficeLabel: "Divisional Railway Manager (DRM) Office",
+      };
+    }
+
+    return {
+      searchRole: params.suggestedAuthority
+        ? params.suggestedAuthority.split(",")[0].slice(0, 60)
+        : "Municipal Corporation Collectorate Grievance Office",
+      departmentLabel: params.suggestedAuthority || "Local Municipal / District Grievance Office",
+      backupOfficeLabel: "District Collectorate Public Grievance Cell",
+    };
+  }
+
+  app.post("/api/nearby-offices", async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as {
+        category?: string;
+        complaint?: string;
+        suggestedAuthority?: string;
+        primaryPortalId?: string;
+        portalName?: string;
+        portalHelpline?: string;
+        state?: string;
+        district?: string;
+        town?: string;
+        street?: string;
+        pincode?: string;
+        gpsLat?: unknown;
+        gpsLng?: unknown;
+      };
+
+      const category = normalizeCategory(body.category);
+      const complaint = cleanMultilineText(body.complaint, 1500);
+      const suggestedAuthority = cleanText(body.suggestedAuthority, 160);
+      const primaryPortalId = cleanText(body.primaryPortalId, 60);
+      const portalHelpline = cleanText(body.portalHelpline, 60);
+      const state = cleanText(body.state, 80);
+      const district = cleanText(body.district, 100);
+      const town = cleanText(body.town, 100);
+      const street = cleanText(body.street, 120);
+      const pincode = cleanText(body.pincode, 10).replace(/\D/g, "").slice(0, 6);
+
+      const rawLat = Number(body.gpsLat);
+      const rawLng = Number(body.gpsLng);
+      const hasCoords =
+        typeof body.gpsLat === "number" &&
+        typeof body.gpsLng === "number" &&
+        Number.isFinite(rawLat) &&
+        Number.isFinite(rawLng) &&
+        rawLat >= -90 &&
+        rawLat <= 90 &&
+        rawLng >= -180 &&
+        rawLng <= 180;
+
+      const areaParts = [town, district, state, pincode].filter(Boolean);
+      const locationLabel =
+        areaParts.join(", ") ||
+        cleanText(street, 100) ||
+        (hasCoords ? `${rawLat.toFixed(4)}, ${rawLng.toFixed(4)}` : "India");
+
+      const descriptor = buildDepartmentOfficeDescriptor({
+        complaint,
+        category,
+        suggestedAuthority,
+        primaryPortalId,
+        state,
+        district,
+        town,
+      });
+
+      const queryUsed = [descriptor.searchRole, town, district, state].filter(Boolean).join(" ");
+      const cacheKey = `nearby-offices:${queryUsed.toLowerCase()}:${hasCoords ? `${rawLat.toFixed(3)},${rawLng.toFixed(3)}` : "nocoord"}`;
+      const cached = getCachedAiResponse<Record<string, unknown>>(cacheKey);
+      if (cached) {
+        res.json(cached);
+        return;
+      }
+
+      // Tier 1: Official Google Maps Places API (New) Text Search
+      const mapsKey = getMapsApiKey();
+      if (mapsKey) {
+        try {
+          const placesBody: Record<string, unknown> = {
+            textQuery: `${queryUsed}, India`,
+            pageSize: 4,
+            regionCode: "in",
+          };
+          if (hasCoords) {
+            placesBody.locationBias = {
+              circle: {
+                center: { latitude: rawLat, longitude: rawLng },
+                radiusMeters: 15000,
+              },
+            };
+          }
+
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 10_000);
+          let placesRes: globalThis.Response;
+          try {
+            placesRes = await fetch("https://places.googleapis.com/v1/places:searchText", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "X-Goog-Api-Key": mapsKey,
+                "X-Goog-Maps-Solution-ID": "gmp_mcp_codeassist_v1_aistudio",
+                "X-Goog-FieldMask":
+                  "places.id,places.displayName,places.formattedAddress,places.location,places.googleMapsUri,places.googleMapsLinks.directionsUri,places.nationalPhoneNumber,places.regularOpeningHours.openNow",
+              },
+              body: JSON.stringify(placesBody),
+              signal: controller.signal,
+            });
+          } finally {
+            clearTimeout(timer);
+          }
+
+          if (placesRes.status === 429) {
+            res.status(429).json({
+              code: "GMP_QUOTA_EXCEEDED",
+              error: "Google Maps daily demo quota has been exceeded. You can still use the live map search links below.",
+            });
+            return;
+          }
+
+          if (placesRes.ok) {
+            const placesJson = (await placesRes.json()) as {
+              places?: Array<{
+                id?: string;
+                displayName?: { text?: string };
+                formattedAddress?: string;
+                location?: { latitude?: number; longitude?: number };
+                googleMapsUri?: string;
+                googleMapsLinks?: { directionsUri?: string };
+                nationalPhoneNumber?: string;
+                regularOpeningHours?: { openNow?: boolean };
+              }>;
+            };
+
+            const placesList = Array.isArray(placesJson.places) ? placesJson.places : [];
+            if (placesList.length > 0) {
+              const offices = placesList.slice(0, 4).map((p, idx) => {
+                const name = cleanText(p.displayName?.text ?? "", 140) || descriptor.departmentLabel;
+                const address = cleanText(p.formattedAddress ?? "", 240) || locationLabel;
+                const pLat = typeof p.location?.latitude === "number" ? p.location.latitude : undefined;
+                const pLng = typeof p.location?.longitude === "number" ? p.location.longitude : undefined;
+                const distanceKm =
+                  hasCoords && pLat !== undefined && pLng !== undefined
+                    ? haversineDistanceKm(rawLat, rawLng, pLat, pLng)
+                    : undefined;
+                const mapsUri =
+                  p.googleMapsUri ||
+                  `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${name} ${address}`)}`;
+                const directionsUri =
+                  p.googleMapsLinks?.directionsUri ||
+                  (pLat !== undefined && pLng !== undefined
+                    ? `https://www.google.com/maps/dir/?api=1&destination=${pLat},${pLng}`
+                    : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${name} ${address}`)}`);
+
+                return {
+                  id: p.id || `place-${idx + 1}`,
+                  name,
+                  address,
+                  ...(pLat !== undefined ? { lat: pLat } : {}),
+                  ...(pLng !== undefined ? { lng: pLng } : {}),
+                  ...(distanceKm !== undefined ? { distanceKm } : {}),
+                  ...(p.nationalPhoneNumber ? { phone: cleanText(p.nationalPhoneNumber, 40) } : {}),
+                  ...(typeof p.regularOpeningHours?.openNow === "boolean"
+                    ? { openNow: p.regularOpeningHours.openNow }
+                    : {}),
+                  mapsUri,
+                  directionsUri,
+                  source: "places_new" as const,
+                };
+              });
+
+              if (hasCoords) {
+                offices.sort((a, b) => (a.distanceKm ?? 999) - (b.distanceKm ?? 999));
+              }
+
+              const payload = {
+                queryUsed,
+                departmentLabel: descriptor.departmentLabel,
+                locationLabel,
+                offices,
+                source: "places_new" as const,
+              };
+              setCachedAiResponse(cacheKey, payload);
+              res.json(payload);
+              return;
+            }
+          }
+        } catch (placesErr) {
+          console.warn("[/api/nearby-offices] Places API New fallback:", (placesErr as Error)?.message);
+        }
+      }
+
+      // Tier 2: Gemini Google Maps Grounding (strictly uses groundingChunks URLs/titles — never fabricates places)
+      if (hasGeminiApiKey()) {
+        try {
+          const ai = getAiClient();
+          const groundingPrompt = [
+            `Find 2 to 4 real, currently operating government/department offices for this citizen grievance in India: "${queryUsed}".`,
+            `Citizen area: ${locationLabel}.`,
+            "Summarize briefly which office handles this issue locally.",
+          ].join("\n");
+
+          const gmResult = await generateWithFailover(
+            FAST_TEXT_MODELS,
+            async (model) => {
+              const response = await ai.models.generateContent({
+                model,
+                contents: groundingPrompt,
+                config: {
+                  tools: [{ googleMaps: {} }],
+                  ...(hasCoords
+                    ? {
+                        toolConfig: {
+                          retrievalConfig: {
+                            latLng: { latitude: rawLat, longitude: rawLng },
+                          },
+                        },
+                      }
+                    : {}),
+                },
+              });
+              return response;
+            },
+            14_000,
+            1,
+          );
+
+          const candidate = gmResult.candidates?.[0];
+          const chunks = candidate?.groundingMetadata?.groundingChunks ?? [];
+          const groundedOffices: Array<{
+            id: string;
+            name: string;
+            address: string;
+            phone?: string;
+            mapsUri: string;
+            directionsUri: string;
+            source: "gemini_maps";
+          }> = [];
+          const seenUris = new Set<string>();
+
+          for (const chunk of chunks) {
+            const mapsChunk = chunk.maps;
+            if (!mapsChunk?.uri || seenUris.has(mapsChunk.uri)) continue;
+            seenUris.add(mapsChunk.uri);
+            const title = cleanText(mapsChunk.title ?? "", 140) || descriptor.departmentLabel;
+            const cleanPlaceId =
+              typeof mapsChunk.placeId === "string"
+                ? mapsChunk.placeId.replace(/^places\//, "").trim()
+                : "";
+            const destParam = encodeURIComponent(`${title}, ${locationLabel}`);
+            const directionsUri = cleanPlaceId
+              ? `https://www.google.com/maps/dir/?api=1&destination=${destParam}&destination_place_id=${encodeURIComponent(cleanPlaceId)}`
+              : `https://www.google.com/maps/dir/?api=1&destination=${destParam}`;
+
+            groundedOffices.push({
+              id: cleanPlaceId || `gm-${groundedOffices.length + 1}`,
+              name: title,
+              address: locationLabel,
+              ...(portalHelpline && groundedOffices.length === 0 ? { phone: portalHelpline } : {}),
+              mapsUri: mapsChunk.uri,
+              directionsUri,
+              source: "gemini_maps",
+            });
+            if (groundedOffices.length >= 4) break;
+          }
+
+          if (groundedOffices.length > 0) {
+            const payload = {
+              queryUsed,
+              departmentLabel: descriptor.departmentLabel,
+              locationLabel,
+              offices: groundedOffices,
+              groundingSummary: cleanMultilineText(gmResult.text ?? "", 450),
+              source: "gemini_maps" as const,
+            };
+            setCachedAiResponse(cacheKey, payload);
+            res.json(payload);
+            return;
+          }
+        } catch (gmErr) {
+          console.warn("[/api/nearby-offices] Gemini Maps grounding fallback:", (gmErr as Error)?.message);
+        }
+      }
+
+      // Tier 3: Honest Zero-Key / Fallback Live Google Maps Search & Directions Links (Zero hallucination)
+      const primaryQuery = [descriptor.searchRole, town || street, district, state].filter(Boolean).join(", ");
+      const backupQuery = [descriptor.backupOfficeLabel, district, state].filter(Boolean).join(", ");
+      const searchOffices = [
+        {
+          id: "search-primary-dept",
+          name: descriptor.departmentLabel,
+          address: `Search nearest branch in ${locationLabel}`,
+          ...(portalHelpline ? { phone: portalHelpline } : {}),
+          mapsUri: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(primaryQuery)}`,
+          directionsUri: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(primaryQuery)}`,
+          source: "maps_search" as const,
+        },
+        {
+          id: "search-backup-dept",
+          name: descriptor.backupOfficeLabel,
+          address: `Nearest District / Zonal Office in ${[district, state].filter(Boolean).join(", ") || locationLabel}`,
+          mapsUri: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(backupQuery)}`,
+          directionsUri: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(backupQuery)}`,
+          source: "maps_search" as const,
+        },
+      ];
+
+      res.json({
+        queryUsed,
+        departmentLabel: descriptor.departmentLabel,
+        locationLabel,
+        offices: searchOffices,
+        source: "maps_search" as const,
+      });
+    } catch (error) {
+      console.error("[/api/nearby-offices] error:", error);
+      res.status(502).json({
+        error: "Could not load nearby department offices right now.",
+      });
     }
   });
 
@@ -1353,17 +1892,19 @@ async function startServer() {
             : "MODE = STANDARD CITIZEN GRIEVANCE: Format cleanly with Date, To (exact responsible department), Subject, factual description, exact location (include GPS coordinates only if provided), impact/duration (only if stated), and polite request for action.";
 
       const systemInstruction = [
-        "You are MakkalVoice, an expert Indian civic complaint, RTI, and escalation drafter and official portal router.",
+        "You are MakkalVoice, an expert Indian civic grievance, RTI, and escalation drafter and official portal router.",
         "Your job has TWO equally critical parts:",
-        "PART A — Formal Original Draft:",
-        `1. Write 'subject' (1 concise line) and 'draft' (crisp, polite, complete official letter ~130-220 words) strictly in ${draftLanguage}.`,
-        "2. Use ONLY facts explicitly given by the citizen. NEVER invent dates, house numbers, bill numbers, or officer names.",
-        "3. Use the exact literal placeholders [COMPLAINANT_NAME] and [CONTACT_DETAILS] at the signature block so personal details stay on the citizen's device.",
-        `4. ${modeInstruction}`,
+        "PART A — Perfect, Highly Specific, Issue-Tailored Official Letter:",
+        `1. Write 'subject' (1 sharp, specific line naming the exact problem and street/town/district) and 'draft' (well-structured, persuasive, polite, complete official letter ~160-260 words) strictly in ${draftLanguage}. NEVER write generic boilerplate subjects like 'Urgent Grievance Regarding Civic Issues'.`,
+        "2. EXACT RESPONSIBLE RECIPIENT ('To:' block): Address the letter to the exact local department head / engineer / officer responsible for THIS specific problem and location (e.g., sewage/drainage in Chennai -> 'The Area Engineer / Executive Engineer, Chennai Metropolitan Water Supply and Sewerage Board (CMWSSB)'; drainage/sanitation in other municipalities -> 'The Commissioner / Municipal Health & Sanitation Engineer, [Town/District] Municipality'; power cut/electric pole in TN -> 'The Assistant Engineer (O&M), TANGEDCO, [Town] Section'; roads/potholes -> 'The Divisional Engineer / Municipal Commissioner'; cyber scam -> 'The Inspector of Police, Cyber Crime Cell'; ration/revenue -> 'The Taluk Supply Officer / Tahsildar').",
+        "3. 100% FACTUAL FIDELITY & REGIONAL TRANSLATION: Faithfully preserve and accurately translate (if the citizen spoke Tamil/Hindi/regional language and requested an English or another-language letter) EVERY factual detail they shared — exact street, landmark, duration, severity, public health/safety impact (e.g. mosquito breeding, foul odor, sewage entering houses, live wire hazard), bill/consumer/reference number, and every clarifying answer. Use ONLY facts given by the citizen; NEVER invent fake dates, house numbers, or officer names.",
+        "4. SPECIFIC REMEDIAL ACTION: Close with concrete, practical remedial requests tailored directly to the problem (e.g. immediate desilting/repair of blocked drain and anti-larval spraying; isolation of live wire & transformer restoration; pothole resurfacing; refund reversal within 15 days) and politely request a grievance tracking/acknowledgement number.",
+        "5. Use the exact literal placeholders [COMPLAINANT_NAME] and [CONTACT_DETAILS] in the signature block so personal details remain private on the citizen's device.",
+        `6. ${modeInstruction}`,
         "PART B — Exact Official Portal Selection & Short Filing Steps:",
-        "5. From the VERIFIED PORTAL CATALOG provided in the prompt, choose the EXACT best 'primaryPortalId' and 'secondaryPortalId' that match BOTH the document mode & topic (RTI -> rti_online; electricity -> state electricity board like tangedco_tn/bescom_karnataka/mahavitaran_mh; Chennai water/sewage -> cmwssb_chennai; Chennai streetlight/road -> gcc_chennai; railway -> railmadad; bank/UPI -> rbi_cms; cyber scam -> cybercrime_india; consumer bill -> national_consumer; legal aid -> nalsa_legal; state civic/ration/pension -> state grievance portal; central escalation -> cpgrams) AND the citizen's state/district.",
-        "6. ONLY return IDs that appear verbatim in the VERIFIED PORTAL CATALOG.",
-        `7. Write 'suggestedAuthority' (short official office title), 'summaryPoints' (3 concise factual bullets), 'whyThisPortal' (1 short clear sentence), and 'filingSteps' (4 short, simple step-by-step actions to submit on that portal and save the tracking number) strictly in ${uiLanguage}.`,
+        "7. From the VERIFIED PORTAL CATALOG provided in the prompt, choose the EXACT best 'primaryPortalId' and 'secondaryPortalId' that match BOTH the document mode & topic (RTI -> rti_online; electricity -> state electricity board like tangedco_tn/bescom_karnataka/mahavitaran_mh; Chennai water/sewage -> cmwssb_chennai; Chennai streetlight/road -> gcc_chennai; railway -> railmadad; bank/UPI -> rbi_cms; cyber scam -> cybercrime_india; consumer bill -> national_consumer; legal aid -> nalsa_legal; state civic/ration/pension -> state grievance portal; central escalation -> cpgrams) AND the citizen's state/district.",
+        "8. ONLY return IDs that appear verbatim in the VERIFIED PORTAL CATALOG.",
+        `9. Write 'suggestedAuthority' (short official local office title), 'summaryPoints' (3 concise factual bullets), 'whyThisPortal' (1 short clear sentence), and 'filingSteps' (4 short, simple step-by-step actions to submit on that portal and save the tracking number) strictly in ${uiLanguage}.`,
       ].join("\n");
 
       const prompt = [
@@ -1391,7 +1932,7 @@ async function startServer() {
         .filter(Boolean)
         .join("\n\n");
 
-      const draftCacheKey = `complaint-draft:${mode}:${draftLanguage}:${uiLanguage}:${category}:${state}:${district}:${previousTicketId}:${complaint.toLowerCase()}:${answers.map((a) => `${a.question}=${a.answer}`).join("|")}`;
+      const draftCacheKey = `complaint-draft:${mode}:${draftLanguage}:${uiLanguage}:${category}:${state}:${district}:${town}:${street}:${pincode}:${referenceNumber}:${gpsLat?.toFixed(3) ?? ""}:${gpsLng?.toFixed(3) ?? ""}:${previousTicketId}:${complaint.toLowerCase()}:${answers.map((a) => `${a.question}=${a.answer}`).join("|")}`;
       const cachedDraft = getCachedAiResponse<Record<string, unknown>>(draftCacheKey);
       if (cachedDraft) {
         res.json(cachedDraft);

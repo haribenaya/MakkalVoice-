@@ -3,6 +3,7 @@ import type {
   ComplaintFormState,
   DraftResponse,
   GpsLocationResult,
+  NearbyOfficesResponse,
   SavedComplaintRecord,
   ScannedEvidenceResult,
   VoiceExtractionResponse,
@@ -64,7 +65,8 @@ export async function postApiJSON<T>(
   endpoint: string,
   payload: Record<string, unknown>,
 ): Promise<T> {
-  const isRetryableEndpoint = endpoint !== "reverse-geocode";
+  const isRetryableEndpoint =
+    endpoint !== "reverse-geocode" && endpoint !== "nearby-offices";
   const maxAttempts = isRetryableEndpoint ? 2 : 1;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
@@ -110,7 +112,9 @@ export async function postApiJSON<T>(
       // Tier 2 Google Maps Demo Key Quota Detection
       if (
         response.status === 429 &&
-        (endpoint === "reverse-geocode" || data.code === "GMP_QUOTA_EXCEEDED")
+        (endpoint === "reverse-geocode" ||
+          endpoint === "nearby-offices" ||
+          data.code === "GMP_QUOTA_EXCEEDED")
       ) {
         window.dispatchEvent(new CustomEvent("gmp-quota-exceeded"));
       }
@@ -159,6 +163,21 @@ export function requestReverseGeocode(
   lng: number,
 ): Promise<GpsLocationResult> {
   return postApiJSON<GpsLocationResult>("reverse-geocode", { lat, lng });
+}
+
+export function requestNearbyOffices(
+  form: ComplaintFormState,
+  extras?: {
+    suggestedAuthority?: string;
+    primaryPortalId?: string;
+    portalName?: string;
+    portalHelpline?: string;
+  },
+): Promise<NearbyOfficesResponse> {
+  return postApiJSON<NearbyOfficesResponse>(
+    "nearby-offices",
+    buildPrivacySafePayload(form, extras),
+  );
 }
 
 export function requestEvidenceScan(

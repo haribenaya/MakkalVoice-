@@ -179,4 +179,27 @@ export interface PortalChatMessage {
   timestamp: string;
 }
 
+export interface NearbyOfficeItem {
+  id: string;
+  name: string;
+  address: string;
+  lat?: number;
+  lng?: number;
+  distanceKm?: number;
+  phone?: string;
+  openNow?: boolean;
+  mapsUri: string;
+  directionsUri: string;
+  source: "places_new" | "gemini_maps" | "maps_search";
+}
+
+export interface NearbyOfficesResponse {
+  queryUsed: string;
+  departmentLabel: string;
+  locationLabel: string;
+  offices: NearbyOfficeItem[];
+  groundingSummary?: string;
+  source: "places_new" | "gemini_maps" | "maps_search";
+}
+
 

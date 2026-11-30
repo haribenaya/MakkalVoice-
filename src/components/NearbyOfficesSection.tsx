@@ -29,6 +29,7 @@ import {
   requestReverseGeocode,
   resolveEffectiveDistrict,
 } from "../utils/api";
+import { detectBrowserLocationWithFallback } from "../utils/geolocation";
 
 interface NearbyOfficesSectionProps {
   form: ComplaintFormState;
@@ -126,57 +127,49 @@ export function NearbyOfficesSection({
     portalGuidance.primary.id,
   ]);
 
-  const handleRequestGps = () => {
+  const handleRequestGps = async () => {
     if (detectingGps) return;
     setGpsErrorMessage(null);
     setGpsStatusMessage(null);
-
-    if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
-      setGpsErrorMessage(ns.gpsPermissionDenied);
-      return;
-    }
-
     setDetectingGps(true);
-    navigator.geolocation.getCurrentPosition(
-      async (position) => {
-        try {
-          const geo = await requestReverseGeocode(
-            position.coords.latitude,
-            position.coords.longitude,
-          );
-          onGpsLocationResolved?.(geo);
-          setGpsStatusMessage(
-            geo.formattedAddress
-              ? `${ns.gpsUpdatedNote} (${geo.formattedAddress})`
-              : ns.gpsUpdatedNote,
-          );
-        } catch {
-          // Even if reverse geocode fails, still apply coordinates so distances calculate
-          onGpsLocationResolved?.({
-            lat: position.coords.latitude,
-            lng: position.coords.longitude,
-            state: form.state,
-            district: effectiveDistrict,
-            town: form.town,
-            street: form.street,
-            pincode: form.pincode,
-            formattedAddress: "",
-          });
-          setGpsStatusMessage(ns.gpsUpdatedNote);
-        } finally {
-          setDetectingGps(false);
-        }
-      },
-      () => {
-        setDetectingGps(false);
+
+    try {
+      const loc = await detectBrowserLocationWithFallback();
+      if (!loc.ok) {
         setGpsErrorMessage(ns.gpsPermissionDenied);
-      },
-      {
-        enableHighAccuracy: true,
-        timeout: 12_000,
-        maximumAge: 30_000,
-      },
-    );
+        return;
+      }
+
+      try {
+        const geo = await requestReverseGeocode(loc.lat, loc.lng);
+        onGpsLocationResolved?.({
+          ...geo,
+          ...(loc.source === "ip_approx" ? { street: form.street } : {}),
+        });
+        const label = geo.formattedAddress || [geo.town, geo.district, geo.state].filter(Boolean).join(", ");
+        setGpsStatusMessage(
+          loc.source === "ip_approx"
+            ? `${ns.gpsUpdatedNote} (${label || "Approximate city/area"} — exact GPS blocked by browser/OS)`
+            : label
+              ? `${ns.gpsUpdatedNote} (${label})`
+              : ns.gpsUpdatedNote,
+        );
+      } catch {
+        onGpsLocationResolved?.({
+          lat: loc.lat,
+          lng: loc.lng,
+          state: form.state || loc.approxRegion || "",
+          district: effectiveDistrict || loc.approxCity || "",
+          town: form.town || loc.approxCity || "",
+          street: form.street,
+          pincode: form.pincode || loc.approxPostal || "",
+          formattedAddress: "",
+        });
+        setGpsStatusMessage(ns.gpsUpdatedNote);
+      }
+    } finally {
+      setDetectingGps(false);
+    }
   };
 
   const officesWithCoords = useMemo(

@@ -912,6 +912,14 @@ async function startServer() {
       };
     }
 
+    if (/(college|university|school|education|teaching|faculty|syllabus|ugc|aicte|hostel|scholarship|கல்லூரி|பள்ளி|கல்வி|कॉलेज|विश्वविद्यालय|शिक्षा)/.test(text)) {
+      return {
+        searchRole: "Directorate of Collegiate Education Regional Joint Director Office",
+        departmentLabel: "Higher Education / University / UGC Grievance Cell",
+        backupOfficeLabel: "District Collectorate Education Grievance Cell",
+      };
+    }
+
     if (/(ration|pension|aadhaar|certificate|patta|revenue|taluk|tahsildar|ரேஷன்|வட்டாட்சியர்|राशन|तहसील)/.test(text) || params.category === "Government Services") {
       return {
         searchRole: "Taluk Office Tahsildar Revenue Office",

@@ -159,6 +159,7 @@ export function useLiveVoiceFlow({
   const demoModeRef = useRef<boolean>(false);
   const demoRecognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const demoRestartTimerRef = useRef<number | null>(null);
+  const demoStartEpochRef = useRef<number>(0);
   const startDemoRecognitionRef = useRef<((langName: string) => void) | null>(null);
   const assistantTurnEndedRef = useRef<boolean>(false);
 
@@ -480,16 +481,50 @@ export function useLiveVoiceFlow({
             message?: string;
           };
 
+          const releasePcmCaptureStream = () => {
+            try {
+              if (processorRef.current) {
+                processorRef.current.onaudioprocess = null;
+                processorRef.current.disconnect();
+                processorRef.current = null;
+              }
+              if (sourceNodeRef.current) {
+                sourceNodeRef.current.disconnect();
+                sourceNodeRef.current = null;
+              }
+              if (silentGainRef.current) {
+                silentGainRef.current.disconnect();
+                silentGainRef.current = null;
+              }
+              if (mediaStreamRef.current) {
+                mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+                mediaStreamRef.current = null;
+              }
+              if (inputAudioCtxRef.current) {
+                void inputAudioCtxRef.current.close().catch(() => {});
+                inputAudioCtxRef.current = null;
+              }
+            } catch {
+              // Ignore cleanup race
+            }
+          };
+
           const startDemoRecognition = (langName: string) => {
             if (isClosingRef.current || !demoModeRef.current || micPausedRef.current) return;
             const Ctor = getSpeechRecognitionConstructor();
             if (!Ctor) return;
 
+            demoStartEpochRef.current += 1;
+            const epoch = demoStartEpochRef.current;
+
             if (demoRestartTimerRef.current !== null) {
               window.clearTimeout(demoRestartTimerRef.current);
               demoRestartTimerRef.current = null;
             }
+
+            let hadPrevious = false;
             if (demoRecognitionRef.current) {
+              hadPrevious = true;
               try {
                 demoRecognitionRef.current.onresult = null;
                 demoRecognitionRef.current.onerror = null;
@@ -501,62 +536,86 @@ export function useLiveVoiceFlow({
               demoRecognitionRef.current = null;
             }
 
-            try {
-              const rec = new Ctor();
-              const targetLocale = LANGUAGE_LOCALE_MAP[langName] ?? "en-IN";
-              rec.lang = targetLocale;
-              rec.continuous = true;
-              rec.interimResults = false;
+            const launchRecognizer = () => {
+              if (
+                isClosingRef.current ||
+                !demoModeRef.current ||
+                micPausedRef.current ||
+                demoStartEpochRef.current !== epoch
+              ) {
+                return;
+              }
+              try {
+                const rec = new Ctor();
+                const targetLocale = LANGUAGE_LOCALE_MAP[langName] ?? "en-IN";
+                rec.lang = targetLocale;
+                rec.continuous = true;
+                rec.interimResults = false;
 
-              rec.onresult = (ev) => {
-                if (isClosingRef.current || micPausedRef.current) return;
-                for (let i = ev.resultIndex; i < ev.results.length; i += 1) {
-                  if (ev.results[i].isFinal) {
-                    const spoken = ev.results[i][0]?.transcript?.trim();
-                    if (spoken && wsRef.current?.readyState === WebSocket.OPEN) {
-                      wsRef.current.send(JSON.stringify({ type: "text", text: spoken }));
+                rec.onresult = (ev) => {
+                  if (
+                    isClosingRef.current ||
+                    micPausedRef.current ||
+                    demoStartEpochRef.current !== epoch
+                  ) {
+                    return;
+                  }
+                  for (let i = ev.resultIndex; i < ev.results.length; i += 1) {
+                    if (ev.results[i].isFinal) {
+                      const spoken = ev.results[i][0]?.transcript?.trim();
+                      if (spoken && wsRef.current?.readyState === WebSocket.OPEN) {
+                        setMicLevel(72);
+                        window.setTimeout(() => setMicLevel(18), 260);
+                        wsRef.current.send(JSON.stringify({ type: "text", text: spoken }));
+                      }
                     }
                   }
-                }
-              };
+                };
 
-              rec.onerror = (errEv) => {
-                const errCode = (errEv as { error?: string })?.error;
-                if (errCode === "audio-capture" && mediaStreamRef.current) {
-                  // Release background AudioContext stream so Web SpeechRecognition holds exclusive Windows mic access
-                  try {
-                    processorRef.current?.disconnect();
-                    sourceNodeRef.current?.disconnect();
-                    silentGainRef.current?.disconnect();
-                    mediaStreamRef.current.getTracks().forEach((t) => t.stop());
-                    mediaStreamRef.current = null;
-                    void inputAudioCtxRef.current?.close().catch(() => {});
-                    inputAudioCtxRef.current = null;
-                  } catch {
-                    // Ignore cleanup race
+                rec.onerror = (errEv) => {
+                  const errCode = (errEv as { error?: string })?.error;
+                  if (errCode === "audio-capture") {
+                    releasePcmCaptureStream();
+                  } else if (errCode === "language-not-supported") {
+                    setErrorMessage(
+                      `Browser voice recognition for ${langName} is not supported in this browser. Try Google Chrome or add GEMINI_API_KEY in .env.`,
+                    );
                   }
-                }
-              };
+                };
 
-              rec.onend = () => {
-                if (
-                  !isClosingRef.current &&
-                  demoModeRef.current &&
-                  !micPausedRef.current &&
-                  demoRecognitionRef.current === rec
-                ) {
-                  demoRestartTimerRef.current = window.setTimeout(() => {
-                    if (!isClosingRef.current && demoModeRef.current && !micPausedRef.current) {
-                      startDemoRecognition(detectedLangRef.current || hintLanguage);
-                    }
-                  }, 160);
-                }
-              };
+                rec.onend = () => {
+                  if (
+                    !isClosingRef.current &&
+                    demoModeRef.current &&
+                    !micPausedRef.current &&
+                    demoRecognitionRef.current === rec &&
+                    demoStartEpochRef.current === epoch
+                  ) {
+                    demoRestartTimerRef.current = window.setTimeout(() => {
+                      if (
+                        !isClosingRef.current &&
+                        demoModeRef.current &&
+                        !micPausedRef.current &&
+                        demoStartEpochRef.current === epoch
+                      ) {
+                        startDemoRecognition(detectedLangRef.current || hintLanguage);
+                      }
+                    }, 180);
+                  }
+                };
 
-              rec.start();
-              demoRecognitionRef.current = rec;
-            } catch {
-              // Browser speech recognition optional
+                rec.start();
+                demoRecognitionRef.current = rec;
+              } catch {
+                // Browser speech recognition optional
+              }
+            };
+
+            // Give Chromium 220ms to release the mic hardware after aborting an earlier locale recognizer
+            if (hadPrevious) {
+              demoRestartTimerRef.current = window.setTimeout(launchRecognizer, 220);
+            } else {
+              launchRecognizer();
             }
           };
           startDemoRecognitionRef.current = startDemoRecognition;
@@ -565,6 +624,8 @@ export function useLiveVoiceFlow({
             demoModeRef.current = Boolean(msg.demoMode);
             setStatus(micPausedRef.current ? "paused" : "listening");
             if (demoModeRef.current) {
+              // Release raw PCM mic stream immediately so Web SpeechRecognition gets exclusive mic access on Windows/Chrome
+              releasePcmCaptureStream();
               startDemoRecognition(detectedLangRef.current || hintLanguage);
             }
           } else if (msg.type === "audio" && typeof msg.data === "string") {

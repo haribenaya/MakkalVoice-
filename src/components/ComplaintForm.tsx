@@ -252,6 +252,32 @@ export function ComplaintForm({
             <ArrowRight className="w-4 h-4 text-blue-300 shrink-0" aria-hidden="true" />
           </button>
 
+          {/* Quick Inline Voice & Input Language Strip so Tap-to-Speak locale is always clear */}
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200/90">
+            <label
+              htmlFor="inline-voice-lang-select"
+              className="text-xs font-medium text-slate-700"
+            >
+              {vf.voiceLangLabel}:{" "}
+              <span className="font-semibold text-blue-800">
+                {activeLanguageObj?.nativeLabel ?? form.language}
+              </span>
+            </label>
+            <select
+              id="inline-voice-lang-select"
+              value={form.language}
+              disabled={busy || isListening || isTranscribing}
+              onChange={(e) => onChange("language", e.target.value)}
+              className="px-2.5 py-1.5 text-xs font-semibold text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 disabled:opacity-60 cursor-pointer"
+            >
+              {LANGUAGES.map((lang) => (
+                <option key={lang.locale} value={lang.name}>
+                  {lang.nativeLabel} ({lang.name})
+                </option>
+              ))}
+            </select>
+          </div>
+
           {/* 2 Simple, Friendly Manual Input Actions: Speak OR Scan Photo */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <button

@@ -339,11 +339,12 @@ export function useVoiceRecorder({
 
     const startBrowserRecognition = (exclusiveBrowserMode: boolean) => {
       if (!SpeechRecCtor || cancelledRef.current || sessionIdRef.current !== currentSessionId) return;
-      try {
-        const sr = new SpeechRecCtor();
+
+      const attachHandlers = (sr: SpeechRecognitionLike, carriedFinals: string) => {
         sr.lang = LANGUAGE_LOCALE_MAP[languageRef.current] ?? "en-IN";
         sr.continuous = true;
         sr.interimResults = true;
+
         sr.onresult = (ev) => {
           if (sessionIdRef.current !== currentSessionId) return;
           let finals = "";
@@ -357,11 +358,10 @@ export function useVoiceRecorder({
               interims += `${phrase} `;
             }
           }
-          // Accumulate across browser auto-restarts while keeping non-empty latest
-          const trimmedFinals = finals.trim();
+          const combinedFinals = [carriedFinals, finals.trim()].filter(Boolean).join(" ").trim();
           const trimmedInterims = interims.trim();
-          if (trimmedFinals) {
-            finalBrowserTranscriptRef.current = trimmedFinals;
+          if (combinedFinals) {
+            finalBrowserTranscriptRef.current = combinedFinals;
           }
           interimBrowserTranscriptRef.current = trimmedInterims;
           const preview = `${finalBrowserTranscriptRef.current} ${trimmedInterims}`
@@ -377,6 +377,7 @@ export function useVoiceRecorder({
             }, 220);
           }
         };
+
         sr.onerror = (ev) => {
           const errCode = (ev as { error?: string })?.error;
           if (!exclusiveBrowserMode || sessionIdRef.current !== currentSessionId) return;
@@ -386,8 +387,19 @@ export function useVoiceRecorder({
           } else if (errCode === "audio-capture") {
             cleanupAudioHardware();
             onErrorRef.current?.(getLocalizedError("MIC_NOT_FOUND", languageRef.current));
+          } else if (errCode === "language-not-supported") {
+            cleanupAudioHardware();
+            onErrorRef.current?.(
+              `Browser voice recognition for ${languageRef.current} is not supported in this browser. Please try Google Chrome / Microsoft Edge or add GEMINI_API_KEY in .env.`,
+            );
+          } else if (errCode === "network") {
+            cleanupAudioHardware();
+            onErrorRef.current?.(
+              "Browser speech service could not reach the recognition server. Check your internet connection or use Google Chrome.",
+            );
           }
         };
+
         sr.onend = () => {
           if (
             isRecordingRef.current &&
@@ -395,8 +407,7 @@ export function useVoiceRecorder({
             sessionIdRef.current === currentSessionId &&
             recognitionRef.current === sr
           ) {
-            // Preserve previous finalized chunk before starting fresh continuous segment
-            const carried = deduplicateSpokenText(
+            const nextCarried = deduplicateSpokenText(
               `${finalBrowserTranscriptRef.current} ${interimBrowserTranscriptRef.current}`,
             );
             speechRestartTimerRef.current = window.setTimeout(() => {
@@ -407,37 +418,21 @@ export function useVoiceRecorder({
               ) {
                 try {
                   const nextSr = new SpeechRecCtor();
-                  nextSr.lang = LANGUAGE_LOCALE_MAP[languageRef.current] ?? "en-IN";
-                  nextSr.continuous = true;
-                  nextSr.interimResults = true;
-                  nextSr.onresult = (ev2) => {
-                    if (sessionIdRef.current !== currentSessionId) return;
-                    let f = "";
-                    let inter = "";
-                    for (let i = 0; i < ev2.results.length; i += 1) {
-                      const p = ev2.results[i]?.[0]?.transcript ?? "";
-                      if (!p) continue;
-                      if (ev2.results[i].isFinal) f += `${p} `;
-                      else inter += `${p} `;
-                    }
-                    const combinedFinals = [carried, f.trim()].filter(Boolean).join(" ").trim();
-                    finalBrowserTranscriptRef.current = combinedFinals;
-                    interimBrowserTranscriptRef.current = inter.trim();
-                    setLiveTranscript(
-                      `${combinedFinals} ${inter}`.replace(/\s+/g, " ").trim(),
-                    );
-                  };
-                  nextSr.onerror = sr.onerror;
-                  nextSr.onend = sr.onend;
+                  attachHandlers(nextSr, nextCarried);
                   nextSr.start();
                   recognitionRef.current = nextSr;
                 } catch {
                   // Ignore rapid restart restrictions
                 }
               }
-            }, 140);
+            }, 180);
           }
         };
+      };
+
+      try {
+        const sr = new SpeechRecCtor();
+        attachHandlers(sr, "");
         sr.start();
         recognitionRef.current = sr;
       } catch {

@@ -10,6 +10,7 @@ import { Crosshair, Loader2, Map as MapIcon, MapPin } from "lucide-react";
 import type { InnovationStrings } from "../data/innovationTranslations";
 import type { GpsLocationResult } from "../types";
 import { fetchMapsApiKey, requestReverseGeocode } from "../utils/api";
+import { detectBrowserLocationWithFallback } from "../utils/geolocation";
 
 interface LocationPinpointPickerProps {
   it: InnovationStrings;
@@ -89,38 +90,58 @@ export function LocationPinpointPicker({
     [it.locationDetectedSuccess, it.locationUnavailable, language, onLocationResolved],
   );
 
-  const handleDetectCurrentLocation = () => {
+  const handleDetectCurrentLocation = async () => {
     if (disabled || detecting) return;
     setErrorText(null);
     setStatusMessage(null);
-
-    if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
-      setErrorText(it.locationUnavailable);
-      return;
-    }
-
     setDetecting(true);
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const nextLat = position.coords.latitude;
-        const nextLng = position.coords.longitude;
-        setShowMap(true);
-        void resolveCoordinates(nextLat, nextLng);
-      },
-      (geoErr) => {
-        setDetecting(false);
-        if (geoErr.code === geoErr.PERMISSION_DENIED) {
+
+    try {
+      const loc = await detectBrowserLocationWithFallback();
+      if (!loc.ok) {
+        if (loc.permissionDenied) {
           setErrorText(it.locationPermissionDenied);
         } else {
           setErrorText(it.locationUnavailable);
         }
-      },
-      {
-        enableHighAccuracy: true,
-        timeout: 12_000,
-        maximumAge: 30_000,
-      },
-    );
+        return;
+      }
+
+      if (loc.source === "ip_approx") {
+        setPinPos({ lat: loc.lat, lng: loc.lng });
+        setMapCenter({ lat: loc.lat, lng: loc.lng });
+        try {
+          const result = await requestReverseGeocode(loc.lat, loc.lng);
+          onLocationResolved({
+            ...result,
+            street: "",
+          });
+          setStatusMessage(
+            `${it.locationDetectedSuccess} (${[result.town, result.district, result.state].filter(Boolean).join(", ") || loc.approxCity || "Approximate area"} — GPS blocked by browser/OS; please enter your exact street).`,
+          );
+        } catch {
+          onLocationResolved({
+            lat: loc.lat,
+            lng: loc.lng,
+            state: loc.approxRegion || "",
+            district: loc.approxCity || "",
+            town: loc.approxCity || "",
+            street: "",
+            pincode: loc.approxPostal || "",
+            formattedAddress: [loc.approxCity, loc.approxRegion].filter(Boolean).join(", "),
+          });
+          setStatusMessage(
+            `${it.locationDetectedSuccess} (${[loc.approxCity, loc.approxRegion].filter(Boolean).join(", ")} — approximate network area; please verify your street).`,
+          );
+        }
+        return;
+      }
+
+      setShowMap(true);
+      await resolveCoordinates(loc.lat, loc.lng);
+    } finally {
+      setDetecting(false);
+    }
   };
 
   const handleMapClick = (event: MapMouseEvent) => {

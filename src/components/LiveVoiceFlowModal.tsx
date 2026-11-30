@@ -381,7 +381,31 @@ export function LiveVoiceFlowModal({
                 {live.status === "speaking" ? vf.bargeInHint : vf.noButtonsHint}
               </p>
 
-              <div className="mt-3 pt-3 border-t border-slate-800 text-[11px] text-slate-400 leading-relaxed">
+              <div className="mt-3 pt-3 border-t border-slate-800 flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-semibold text-slate-300 me-1">
+                  {vf.voiceLangLabel}:
+                </span>
+                {LANGUAGES.slice(0, 8).map((lang) => {
+                  const active = (live.detectedSpokenLanguage ?? dashboardLanguage) === lang.name;
+                  return (
+                    <button
+                      key={lang.locale}
+                      type="button"
+                      onClick={() => live.setSpokenLanguage(lang.name)}
+                      disabled={live.status === "connecting" || live.status === "error"}
+                      className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg transition-colors disabled:opacity-50 ${
+                        active
+                          ? "bg-blue-600 text-white"
+                          : "bg-slate-800 hover:bg-slate-700 text-slate-200"
+                      }`}
+                    >
+                      {lang.nativeLabel}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="mt-2.5 pt-2.5 border-t border-slate-800/80 text-[11px] text-slate-400 leading-relaxed">
                 <span className="font-semibold text-slate-200 me-1.5">
                   {vf.voiceCommandsLabel}:
                 </span>

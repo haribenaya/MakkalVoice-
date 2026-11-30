@@ -82,6 +82,7 @@ import {
 import { getHelplineIcon, getPortalIcon } from "./utils/civicIcons";
 import type { LiveIntakePatch, LiveVoiceCommandResult } from "./hooks/useLiveVoiceFlow";
 import { useVoiceRecorder } from "./hooks/useVoiceRecorder";
+import { detectBrowserLocationWithFallback } from "./utils/geolocation";
 import {
   isSpeechSynthesisSupported,
   speakText,
@@ -1236,79 +1237,73 @@ export default function App() {
 
   const handleLiveRequestGpsLocation = useCallback(
     async (_spokenLanguage: string): Promise<LiveVoiceCommandResult> => {
-      if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
+      const loc = await detectBrowserLocationWithFallback();
+
+      if (!loc.ok) {
         return {
           success: false,
-          error:
-            "Browser GPS geolocation is unavailable on this device. Politely ask the citizen to speak their State, District, and Town/Street instead.",
-        };
-      }
-
-      const coords = await new Promise<{ lat: number; lng: number; denied?: boolean } | null>(
-        (resolve) => {
-          navigator.geolocation.getCurrentPosition(
-            (pos) =>
-              resolve({
-                lat: pos.coords.latitude,
-                lng: pos.coords.longitude,
-              }),
-            (err) =>
-              resolve({
-                lat: 0,
-                lng: 0,
-                denied: err.code === err.PERMISSION_DENIED,
-              }),
-            {
-              enableHighAccuracy: true,
-              timeout: 12_000,
-              maximumAge: 30_000,
-            },
-          );
-        },
-      );
-
-      if (!coords || coords.denied || (coords.lat === 0 && coords.lng === 0)) {
-        return {
-          success: false,
-          permissionDenied: Boolean(coords?.denied),
-          error:
-            "Location permission was denied or GPS signal was unavailable. Politely ask the citizen to say their State, District, and Town or Street in their language.",
+          permissionDenied: Boolean(loc.permissionDenied),
+          error: loc.permissionDenied
+            ? "Location access was blocked by the browser or Windows/OS location settings. Please politely ask the citizen to speak their State, District, and Town or Street in their language."
+            : "GPS signal was unavailable on this device. Politely ask the citizen to say their State, District, and Town or Street in their language.",
         };
       }
 
       try {
-        const geo = await requestReverseGeocode(coords.lat, coords.lng);
-        handleGpsLocationResolved(geo);
+        const geo = await requestReverseGeocode(loc.lat, loc.lng);
+        const resolvedGeo: GpsLocationResult =
+          loc.source === "ip_approx"
+            ? { ...geo, street: formRef.current.street }
+            : geo;
+        handleGpsLocationResolved(resolvedGeo);
         showLiveToast(it.locationDetectedSuccess);
         return {
           success: true,
-          state: geo.state,
-          district: geo.district,
-          town: geo.town,
-          street: geo.street,
-          pincode: geo.pincode,
-          formattedAddress: geo.formattedAddress,
-          lat: geo.lat,
-          lng: geo.lng,
+          approximate: loc.source === "ip_approx",
+          state: resolvedGeo.state,
+          district: resolvedGeo.district,
+          town: resolvedGeo.town,
+          street: resolvedGeo.street,
+          pincode: resolvedGeo.pincode,
+          formattedAddress: resolvedGeo.formattedAddress,
+          lat: resolvedGeo.lat,
+          lng: resolvedGeo.lng,
           instruction:
-            "Read back the detected State, District, and Town/Street clearly in the citizen's spoken language and ask them to confirm if it is correct.",
+            loc.source === "ip_approx"
+              ? "Exact browser GPS was blocked, so an approximate city/district was detected from the network. Read back the District and State clearly in the citizen's spoken language, ask them to confirm if it is right, and ask for their exact street or landmark."
+              : "Read back the detected State, District, and Town/Street clearly in the citizen's spoken language and ask them to confirm if it is correct.",
         };
       } catch {
-        // Still store GPS coords even if reverse-geocoding failed
-        handleGpsLocationResolved({
-          lat: coords.lat,
-          lng: coords.lng,
-          state: formRef.current.state,
-          district: resolveEffectiveDistrict(formRef.current),
-          town: formRef.current.town,
+        const fallbackGeo: GpsLocationResult = {
+          lat: loc.lat,
+          lng: loc.lng,
+          state: formRef.current.state || loc.approxRegion || "",
+          district: resolveEffectiveDistrict(formRef.current) || loc.approxCity || "",
+          town: formRef.current.town || loc.approxCity || "",
           street: formRef.current.street,
-          pincode: formRef.current.pincode,
-          formattedAddress: "",
-        });
+          pincode: formRef.current.pincode || loc.approxPostal || "",
+          formattedAddress: [loc.approxCity, loc.approxRegion].filter(Boolean).join(", "),
+        };
+        handleGpsLocationResolved(fallbackGeo);
+        if (fallbackGeo.state || fallbackGeo.district) {
+          return {
+            success: true,
+            approximate: true,
+            state: fallbackGeo.state,
+            district: fallbackGeo.district,
+            town: fallbackGeo.town,
+            street: fallbackGeo.street,
+            pincode: fallbackGeo.pincode,
+            lat: fallbackGeo.lat,
+            lng: fallbackGeo.lng,
+            instruction:
+              "Read back the detected District and State in the citizen's spoken language, confirm it, and ask for their exact street or landmark.",
+          };
+        }
         return {
           success: false,
           error:
-            "GPS coordinates were captured, but address lookup failed. Politely ask the citizen to tell you their State, District, and Town/Street.",
+            "Coordinates were captured, but address lookup failed. Politely ask the citizen to tell you their State, District, and Town/Street.",
         };
       }
     },

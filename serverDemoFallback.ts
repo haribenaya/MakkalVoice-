@@ -59,7 +59,7 @@ export function detectCategoryFromText(text: string): ComplaintCategory {
   if (/(refund|overcharge|defective|ecommerce|bill dispute|broadband|airline|delivery|order|warranty|consumer|bank|upi|atm|loan|நுகர்வோர்|பில்|वसूली|उपभोक्ता|रिफंड|बिल|बैंक)/.test(lower)) {
     return "Consumer Complaints";
   }
-  if (/(rti|right to information|ration|pension|aadhaar|passport|certificate|scholarship|license|govt service|government office|தகவல் அறியும்|ரேஷன்|ஓய்வூதியம்|சான்றிதழ்|राशन|पेंशन|प्रमाणपत्र|आरटीआई)/.test(lower)) {
+  if (/(rti|right to information|ration|pension|aadhaar|passport|certificate|scholarship|license|college|university|school|education|faculty|syllabus|hostel|exam|govt service|government office|தகவல் அறியும்|ரேஷன்|ஓய்வூதியம்|சான்றிதழ்|கல்லூரி|பள்ளி|கல்வி|राशन|पेंशन|प्रमाणपत्र|आरटीआई|कॉलेज|विश्वविद्यालय|शिक्षा)/.test(lower)) {
     return "Government Services";
   }
   if (/(legal aid|court|lawyer|notice|tenant|wage|dispute|வழக்கு|நீதிமன்றம்|कानूनी|अदालत)/.test(lower)) {
@@ -728,6 +728,19 @@ function inferSpecificCivicDetail(params: {
       checklist: [
         { id: "doc-con-inv", title: "Tax Invoice / Order Receipt", detail: "Proof of payment and seller/provider name.", mandatory: true },
         { id: "doc-con-chat", title: "Company Ticket / Email Screenshot", detail: "Shows prior attempt to resolve with customer support.", mandatory: false },
+      ],
+    };
+  }
+
+  if (/(college|university|school|education|teaching|faculty|lecturer|professor|syllabus|exam|hostel|tuition|scholarship|aicte|ugc|கல்லூரி|பள்ளி|கல்வி|ஆசிரியர்|कॉलेज|विश्वविद्यालय|स्कूल|शिक्षा)/.test(lower)) {
+    return {
+      topicTitle: `Academic & Educational Quality Grievance Regarding Institution in ${area}`,
+      recipientOfficer: `The Regional Joint Director of Collegiate Education / Higher Education Grievance Cell,\nUGC / AICTE / State Higher Education Department, ${params.district || params.state || area}`,
+      remedyClause:
+        "Students are facing severe academic hardship due to inadequate teaching and lack of proper educational facilities. I kindly request an urgent departmental inspection of academic standards, faculty availability, and immediate corrective action.",
+      checklist: [
+        { id: "doc-edu-id", title: "College / Student ID or Admission Receipt", detail: "Verifies enrollment at the concerned institution.", mandatory: true },
+        { id: "doc-edu-proof", title: "Timetable / Fee Receipt / Written Notice (if any)", detail: "Supports academic deficiency or fee grievance review.", mandatory: false },
       ],
     };
   }
@@ -1591,13 +1604,32 @@ export function attachDemoLiveVoiceSession(
 
       safeSendWs(clientWs, { type: "intake_update", data: patch });
 
+      const isPhysicalStreetIssue = (txt: string): boolean => {
+        const l = txt.toLowerCase();
+        if (
+          /(college|university|school|education|teaching|faculty|cyber|scam|fraud|upi|bank|ecommerce|online order|refund|airline|train|irctc|pension|scholarship|கல்லூரி|பள்ளி|கல்வி|कॉलेज|शिक्षा)/.test(
+            l,
+          )
+        ) {
+          return false;
+        }
+        return true;
+      };
+
       const hasDuration = hasSpokenDuration();
 
       if (!spokenComplaint || spokenComplaint.length < 4) {
         sendReply(activePack.askProblem);
-      } else if ((!extractedState || !extractedDistrict) && gpsConsentStage === "idle") {
+      } else if (
+        (!extractedState || !extractedDistrict) &&
+        gpsConsentStage === "idle" &&
+        isPhysicalStreetIssue(spokenComplaint)
+      ) {
         gpsConsentStage = "asked";
         sendReply(activePack.askGpsPermission);
+      } else if (!hasDuration && !askedDuration && !isPhysicalStreetIssue(spokenComplaint)) {
+        askedDuration = true;
+        sendReply(activePack.askDuration);
       } else if (!extractedState || !extractedDistrict) {
         sendReply(activePack.askManualStateDistrict);
       } else if (!extractedTown && !extractedStreet) {

@@ -41,6 +41,7 @@ const MAX_FOLLOWUP_QUESTIONS = 4;
 
 // Per-model transient health cooldown so busy/rate-limited models are skipped immediately
 const modelCooldownUntil = new Map<string, number>();
+let mapsGroundingCooldownUntil = 0;
 
 // Short TTL in-memory cache for identical idempotent AI requests (prevents duplicate quota spend on double-clicks)
 const aiResponseCache = new Map<string, { expiresAt: number; data: unknown }>();
@@ -417,7 +418,7 @@ async function generateWithFailover<T>(
 
   for (let round = 0; round < maxRounds; round += 1) {
     const candidateModels = selectModelsForAttempt(models);
-    let sawOnlyRateLimits = true;
+    let sawOnlyTransientOutage = true;
 
     for (const model of candidateModels) {
       try {
@@ -426,31 +427,45 @@ async function generateWithFailover<T>(
         return result;
       } catch (err) {
         lastError = err;
-        const errMsg = String((err as Error)?.message ?? "");
+        const errObj = err as { status?: number; statusCode?: number; code?: string; message?: string };
+        const errMsg = String(errObj?.message ?? "");
         const rateLimited = isRateLimitError(err);
-        if (!rateLimited) sawOnlyRateLimits = false;
+        const timedOut = errObj?.code === "TIMEOUT" || errObj?.statusCode === 504 || /timed out/i.test(errMsg);
+        const busy503 = errObj?.status === 503 || /UNAVAILABLE|high demand|overloaded/i.test(errMsg);
 
-        console.log(
-          `[MakkalVoice AI] attempt ${round + 1}/${maxRounds} (${model}) switching to backup:`,
-          errMsg.slice(0, 140),
-        );
+        if (!rateLimited && !busy503) {
+          sawOnlyTransientOutage = false;
+        }
 
         // Immediately fail fast on auth / key errors (never retry invalid key)
         if (
-          (err as { status?: number })?.status === 403 ||
+          errObj?.status === 403 ||
           /PERMISSION_DENIED|API_KEY_INVALID|MISSING_API_KEY/i.test(errMsg)
         ) {
           throw err;
         }
 
-        // Cool down overloaded, timed-out, or rate-limited model so subsequent calls route to healthy backup first
+        // Cool down overloaded, timed-out, or rate-limited model so subsequent calls route cleanly
         if (isQuotaOrBusyError(err)) {
           const retryHint = extractRetryAfterMs(err);
-          const timedOut = (err as { code?: string })?.code === "TIMEOUT" || /timed out/i.test(errMsg);
-          const defaultCooldown = rateLimited ? 55_000 : timedOut ? 30_000 : 15_000;
+          const defaultCooldown = rateLimited ? 60_000 : busy503 ? 45_000 : timedOut ? 30_000 : 15_000;
           const cooldownMs = retryHint ? Math.max(retryHint, defaultCooldown) : defaultCooldown;
           modelCooldownUntil.set(model, Date.now() + cooldownMs);
         }
+
+        const shortReason = rateLimited
+          ? "429 quota/rate limit"
+          : busy503
+            ? "503 high demand"
+            : timedOut
+              ? "504 timeout"
+              : errObj?.code === "MALFORMED_JSON"
+                ? "malformed response"
+                : `status ${errObj?.status ?? errObj?.statusCode ?? "transient"}`;
+
+        console.info(
+          `[MakkalVoice AI] ${model} unavailable on round ${round + 1}/${maxRounds} (${shortReason}); failing over cleanly.`,
+        );
 
         // If error is non-retryable and not a model-compatibility error, propagate immediately
         if (
@@ -462,8 +477,8 @@ async function generateWithFailover<T>(
       }
     }
 
-    // Never tight-loop retry when every attempted model returned 429 quota exhaustion
-    if (sawOnlyRateLimits) {
+    // Never tight-loop retry when every attempted model returned 429 quota exhaustion or 503 high demand
+    if (sawOnlyTransientOutage) {
       break;
     }
 
@@ -1113,99 +1128,7 @@ async function startServer() {
         }
       }
 
-      // Tier 2: Gemini Google Maps Grounding (strictly uses groundingChunks URLs/titles — never fabricates places)
-      if (hasGeminiApiKey()) {
-        try {
-          const ai = getAiClient();
-          const groundingPrompt = [
-            `Find 2 to 4 real, currently operating government/department offices for this citizen grievance in India: "${queryUsed}".`,
-            `Citizen area: ${locationLabel}.`,
-            "Summarize briefly which office handles this issue locally.",
-          ].join("\n");
-
-          const gmResult = await generateWithFailover(
-            FAST_TEXT_MODELS,
-            async (model) => {
-              const response = await ai.models.generateContent({
-                model,
-                contents: groundingPrompt,
-                config: {
-                  tools: [{ googleMaps: {} }],
-                  ...(hasCoords
-                    ? {
-                        toolConfig: {
-                          retrievalConfig: {
-                            latLng: { latitude: rawLat, longitude: rawLng },
-                          },
-                        },
-                      }
-                    : {}),
-                },
-              });
-              return response;
-            },
-            14_000,
-            1,
-          );
-
-          const candidate = gmResult.candidates?.[0];
-          const chunks = candidate?.groundingMetadata?.groundingChunks ?? [];
-          const groundedOffices: Array<{
-            id: string;
-            name: string;
-            address: string;
-            phone?: string;
-            mapsUri: string;
-            directionsUri: string;
-            source: "gemini_maps";
-          }> = [];
-          const seenUris = new Set<string>();
-
-          for (const chunk of chunks) {
-            const mapsChunk = chunk.maps;
-            if (!mapsChunk?.uri || seenUris.has(mapsChunk.uri)) continue;
-            seenUris.add(mapsChunk.uri);
-            const title = cleanText(mapsChunk.title ?? "", 140) || descriptor.departmentLabel;
-            const cleanPlaceId =
-              typeof mapsChunk.placeId === "string"
-                ? mapsChunk.placeId.replace(/^places\//, "").trim()
-                : "";
-            const destParam = encodeURIComponent(`${title}, ${locationLabel}`);
-            const directionsUri = cleanPlaceId
-              ? `https://www.google.com/maps/dir/?api=1&destination=${destParam}&destination_place_id=${encodeURIComponent(cleanPlaceId)}`
-              : `https://www.google.com/maps/dir/?api=1&destination=${destParam}`;
-
-            groundedOffices.push({
-              id: cleanPlaceId || `gm-${groundedOffices.length + 1}`,
-              name: title,
-              address: locationLabel,
-              ...(portalHelpline && groundedOffices.length === 0 ? { phone: portalHelpline } : {}),
-              mapsUri: mapsChunk.uri,
-              directionsUri,
-              source: "gemini_maps",
-            });
-            if (groundedOffices.length >= 4) break;
-          }
-
-          if (groundedOffices.length > 0) {
-            const payload = {
-              queryUsed,
-              departmentLabel: descriptor.departmentLabel,
-              locationLabel,
-              offices: groundedOffices,
-              groundingSummary: cleanMultilineText(gmResult.text ?? "", 450),
-              source: "gemini_maps" as const,
-            };
-            setCachedAiResponse(cacheKey, payload);
-            res.json(payload);
-            return;
-          }
-        } catch (gmErr) {
-          console.warn("[/api/nearby-offices] Gemini Maps grounding fallback:", (gmErr as Error)?.message);
-        }
-      }
-
-      // Tier 2.5: Free Zero-Key OpenStreetMap Nominatim Responsible Office Search (Real addresses, coordinates & Maps directions at $0 cost)
+      // Tier 2: Free Zero-Key OpenStreetMap Nominatim Responsible Office Search (Real addresses, coordinates & Maps directions at $0 Gemini quota cost)
       try {
         const osmQueries = [
           [descriptor.searchRole, district || town, state].filter(Boolean).join(", "),
@@ -1304,8 +1227,104 @@ async function startServer() {
           res.json(payload);
           return;
         }
-      } catch (osmErr) {
-        console.warn("[/api/nearby-offices] OSM Nominatim fallback:", (osmErr as Error)?.message);
+      } catch {
+        console.info("[/api/nearby-offices] OSM Nominatim unavailable; checking verified fallback.");
+      }
+
+      // Tier 2.5: Gemini Google Maps Grounding ONLY if OSM returned 0 results and Maps grounding is not cooling down
+      if (hasGeminiApiKey() && mapsGroundingCooldownUntil <= Date.now()) {
+        try {
+          const ai = getAiClient();
+          const groundingPrompt = [
+            `Find 2 to 4 real, currently operating government/department offices for this citizen grievance in India: "${queryUsed}".`,
+            `Citizen area: ${locationLabel}.`,
+            "Summarize briefly which office handles this issue locally.",
+          ].join("\n");
+
+          const gmResult = await generateWithFailover(
+            FAST_TEXT_MODELS,
+            async (model) => {
+              const response = await ai.models.generateContent({
+                model,
+                contents: groundingPrompt,
+                config: {
+                  tools: [{ googleMaps: {} }],
+                  ...(hasCoords
+                    ? {
+                        toolConfig: {
+                          retrievalConfig: {
+                            latLng: { latitude: rawLat, longitude: rawLng },
+                          },
+                        },
+                      }
+                    : {}),
+                },
+              });
+              return response;
+            },
+            14_000,
+            1,
+          );
+
+          const candidate = gmResult.candidates?.[0];
+          const chunks = candidate?.groundingMetadata?.groundingChunks ?? [];
+          const groundedOffices: Array<{
+            id: string;
+            name: string;
+            address: string;
+            phone?: string;
+            mapsUri: string;
+            directionsUri: string;
+            source: "gemini_maps";
+          }> = [];
+          const seenUris = new Set<string>();
+
+          for (const chunk of chunks) {
+            const mapsChunk = chunk.maps;
+            if (!mapsChunk?.uri || seenUris.has(mapsChunk.uri)) continue;
+            seenUris.add(mapsChunk.uri);
+            const title = cleanText(mapsChunk.title ?? "", 140) || descriptor.departmentLabel;
+            const cleanPlaceId =
+              typeof mapsChunk.placeId === "string"
+                ? mapsChunk.placeId.replace(/^places\//, "").trim()
+                : "";
+            const destParam = encodeURIComponent(`${title}, ${locationLabel}`);
+            const directionsUri = cleanPlaceId
+              ? `https://www.google.com/maps/dir/?api=1&destination=${destParam}&destination_place_id=${encodeURIComponent(cleanPlaceId)}`
+              : `https://www.google.com/maps/dir/?api=1&destination=${destParam}`;
+
+            groundedOffices.push({
+              id: cleanPlaceId || `gm-${groundedOffices.length + 1}`,
+              name: title,
+              address: locationLabel,
+              ...(portalHelpline && groundedOffices.length === 0 ? { phone: portalHelpline } : {}),
+              mapsUri: mapsChunk.uri,
+              directionsUri,
+              source: "gemini_maps",
+            });
+            if (groundedOffices.length >= 4) break;
+          }
+
+          if (groundedOffices.length > 0) {
+            const payload = {
+              queryUsed,
+              departmentLabel: descriptor.departmentLabel,
+              locationLabel,
+              offices: groundedOffices,
+              groundingSummary: cleanMultilineText(gmResult.text ?? "", 450),
+              source: "gemini_maps" as const,
+            };
+            setCachedAiResponse(cacheKey, payload);
+            res.json(payload);
+            return;
+          }
+        } catch (gmErr) {
+          if (isQuotaOrBusyError(gmErr)) {
+            mapsGroundingCooldownUntil = Date.now() + 15 * 60_000;
+          }
+          const reason = isRateLimitError(gmErr) ? "quota limit reached" : "temporarily unavailable";
+          console.info(`[/api/nearby-offices] Gemini Maps grounding ${reason}; using verified map search links.`);
+        }
       }
 
       // Tier 3: Honest Zero-Key / Fallback Live Google Maps Search & Directions Links (Zero hallucination)
@@ -1438,8 +1457,18 @@ async function startServer() {
         extractedLocationHint: cleanText(parsed.extractedLocationHint, 160),
       });
     } catch (error) {
-      console.error("[/api/analyze-evidence] error:", error);
+      if (isRetryableGeminiError(error)) {
+        res.json({
+          issueSummary:
+            "Uploaded photo/document attached as supporting evidence. Please review or add a brief voice/text description of the visible civic issue.",
+          extractedReferenceNumber: "",
+          suggestedCategory: "Civic Issues",
+          extractedLocationHint: "",
+        });
+        return;
+      }
       const mapped = mapGeminiError(error);
+      console.error("[/api/analyze-evidence] failed:", mapped.code);
       res.status(mapped.status).json({
         error: mapped.message,
         code: mapped.code,
@@ -1611,8 +1640,15 @@ async function startServer() {
       const transcript = deduplicateServerTranscript(response.text ?? "");
       res.json({ transcript, engine: "gemini-transcribe" });
     } catch (error) {
-      console.error("[/api/transcribe-audio] error:", error);
+      if (isRetryableGeminiError(error)) {
+        res.json({
+          transcript: "",
+          engine: "demo-fallback",
+        });
+        return;
+      }
       const mapped = mapGeminiError(error);
+      console.error("[/api/transcribe-audio] failed:", mapped.code);
       res.status(mapped.status).json({
         error: mapped.message,
         code: mapped.code,

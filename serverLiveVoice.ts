@@ -63,6 +63,8 @@ const VALID_CATEGORIES: ComplaintCategory[] = [
 
 const ttsCache = new Map<string, { expiresAt: number; audioBase64: string }>();
 const TTS_CACHE_TTL_MS = 15 * 60_000;
+let ttsCooldownUntil = 0;
+let liveVoiceCooldownUntil = 0;
 
 function getCachedTts(key: string): string | null {
   const entry = ttsCache.get(key);
@@ -173,10 +175,10 @@ export function registerTtsRoute(
         return;
       }
 
-      if (!hasGeminiApiKey()) {
+      if (!hasGeminiApiKey() || ttsCooldownUntil > Date.now()) {
         res.status(503).json({
           error: "Using local browser speech synthesis.",
-          code: "NO_API_KEY_FALLBACK",
+          code: ttsCooldownUntil > Date.now() ? "AI_UNAVAILABLE" : "NO_API_KEY_FALLBACK",
         });
         return;
       }
@@ -225,8 +227,13 @@ export function registerTtsRoute(
         voiceName,
       });
     } catch (error) {
-      console.error("[/api/tts] error:", error);
       const mapped = mapGeminiError(error);
+      if (mapped.code === "AI_RATE_LIMIT" || mapped.code === "AI_UNAVAILABLE" || mapped.code === "AI_TIMEOUT") {
+        ttsCooldownUntil = Date.now() + 60_000;
+        console.info(`[/api/tts] neural voice unavailable (${mapped.code}); browser speech fallback active.`);
+      } else {
+        console.error("[/api/tts] failed:", mapped.code);
+      }
       res.status(mapped.status).json({
         error: mapped.message,
         code: mapped.code,
@@ -471,7 +478,7 @@ export function attachLiveVoiceWebSocket(
     const rawHintLang = reqUrl.searchParams.get("hintLanguage") ?? "English";
     const hintLanguage = normalizeSpokenLanguage(rawHintLang) ?? "English";
 
-    if (!hasGeminiApiKey()) {
+    if (!hasGeminiApiKey() || liveVoiceCooldownUntil > Date.now()) {
       attachDemoLiveVoiceSession(clientWs, hintLanguage, safeSendWs);
       return;
     }
@@ -488,6 +495,8 @@ export function attachLiveVoiceWebSocket(
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let liveSession: any = null;
+    let hasOpened = false;
+    let handedOffToDemo = false;
 
     const cleanup = () => {
       if (closed) return;
@@ -544,7 +553,8 @@ export function attachLiveVoiceWebSocket(
         },
         callbacks: {
           onopen: () => {
-            if (closed) return;
+            if (closed || handedOffToDemo) return;
+            hasOpened = true;
             safeSendWs(clientWs, { type: "ready" });
           },
           onmessage: (message: LiveServerMessage) => {
@@ -698,8 +708,7 @@ export function attachLiveVoiceWebSocket(
             }
           },
           onerror: (errEvent: unknown) => {
-            if (closed) return;
-            console.error("[/api/live-voice] Gemini Live error:", errEvent);
+            if (closed || handedOffToDemo) return;
             const rawErr =
               errEvent instanceof Error
                 ? errEvent
@@ -711,6 +720,20 @@ export function attachLiveVoiceWebSocket(
                     ),
                   );
             const mapped = mapGeminiError(rawErr);
+            if (
+              !hasOpened &&
+              (mapped.code === "AI_RATE_LIMIT" || mapped.code === "AI_UNAVAILABLE" || mapped.code === "AI_TIMEOUT")
+            ) {
+              handedOffToDemo = true;
+              liveVoiceCooldownUntil = Date.now() + 60_000;
+              console.info(`[/api/live-voice] Gemini Live unavailable (${mapped.code}); switching to local voice flow.`);
+              clientWs.off("close", cleanup);
+              clientWs.off("error", cleanup);
+              cleanup();
+              attachDemoLiveVoiceSession(clientWs, hintLanguage, safeSendWs);
+              return;
+            }
+            console.error("[/api/live-voice] Gemini Live failed:", mapped.code);
             safeSendWs(clientWs, {
               type: "error",
               code: mapped.code,
@@ -719,11 +742,24 @@ export function attachLiveVoiceWebSocket(
             });
           },
           onclose: (closeEvent: unknown) => {
-            if (closed) return;
+            if (closed || handedOffToDemo) return;
             const reason = String((closeEvent as { reason?: string })?.reason ?? "");
             const codeNum = (closeEvent as { code?: number })?.code;
             if (codeNum && codeNum !== 1000) {
               const mapped = mapGeminiError(new Error(reason || `Live voice session closed (${codeNum})`));
+              if (
+                !hasOpened &&
+                (mapped.code === "AI_RATE_LIMIT" || mapped.code === "AI_UNAVAILABLE" || mapped.code === "AI_TIMEOUT")
+              ) {
+                handedOffToDemo = true;
+                liveVoiceCooldownUntil = Date.now() + 60_000;
+                console.info(`[/api/live-voice] Gemini Live closed (${mapped.code}); switching to local voice flow.`);
+                clientWs.off("close", cleanup);
+                clientWs.off("error", cleanup);
+                cleanup();
+                attachDemoLiveVoiceSession(clientWs, hintLanguage, safeSendWs);
+                return;
+              }
               safeSendWs(clientWs, {
                 type: "error",
                 code: mapped.code,
@@ -825,8 +861,17 @@ export function attachLiveVoiceWebSocket(
         }
       });
     } catch (error) {
-      console.error("[/api/live-voice] failed to connect Gemini Live:", error);
       const mapped = mapGeminiError(error);
+      if (mapped.code === "AI_RATE_LIMIT" || mapped.code === "AI_UNAVAILABLE" || mapped.code === "AI_TIMEOUT") {
+        liveVoiceCooldownUntil = Date.now() + 60_000;
+        console.info(`[/api/live-voice] Gemini Live unavailable (${mapped.code}); switching to local voice flow.`);
+        clientWs.off("close", cleanup);
+        clientWs.off("error", cleanup);
+        cleanup();
+        attachDemoLiveVoiceSession(clientWs, hintLanguage, safeSendWs);
+        return;
+      }
+      console.error("[/api/live-voice] failed to connect Gemini Live:", mapped.code);
       safeSendWs(clientWs, {
         type: "error",
         code: mapped.code,

@@ -153,6 +153,12 @@ export function useLiveVoiceFlow({
   const nextStartTimeRef = useRef<number>(0);
   const activeSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
   const micPausedRef = useRef<boolean>(false);
+  const aiSpeakingRef = useRef<boolean>(false);
+  const playbackCooldownUntilRef = useRef<number>(0);
+  const lastTranscriptTextRef = useRef<{ user: string; assistant: string }>({
+    user: "",
+    assistant: "",
+  });
   const statusRef = useRef<LiveVoiceStatus>("idle");
   const detectedLangRef = useRef<string>(hintLanguage);
   const timerRef = useRef<number | null>(null);
@@ -194,6 +200,7 @@ export function useLiveVoiceFlow({
     }
     activeSourcesRef.current.clear();
     nextStartTimeRef.current = 0;
+    aiSpeakingRef.current = false;
     setAiSpeaking(false);
     if (statusRef.current === "speaking") {
       setStatus(micPausedRef.current ? "paused" : "listening");
@@ -223,6 +230,7 @@ export function useLiveVoiceFlow({
     nextStartTimeRef.current = startAt + buffer.duration;
 
     activeSourcesRef.current.add(source);
+    aiSpeakingRef.current = true;
     setAiSpeaking(true);
     if (statusRef.current !== "drafting") {
       setStatus("speaking");
@@ -231,6 +239,8 @@ export function useLiveVoiceFlow({
     source.onended = () => {
       activeSourcesRef.current.delete(source);
       if (activeSourcesRef.current.size === 0) {
+        aiSpeakingRef.current = false;
+        playbackCooldownUntilRef.current = performance.now() + 450;
         setAiSpeaking(false);
         if (statusRef.current === "speaking") {
           setStatus(micPausedRef.current ? "paused" : "listening");
@@ -243,7 +253,8 @@ export function useLiveVoiceFlow({
 
   const appendTranscriptChunk = useCallback((role: "user" | "assistant", chunk: string) => {
     const normalizedChunk = chunk.replace(/[\r\n]+/g, " ").replace(/ {2,}/g, " ");
-    if (!normalizedChunk.trim()) return;
+    const trimmedChunk = normalizedChunk.trim();
+    if (!trimmedChunk) return;
 
     const startsNewTurn = role === "assistant" && assistantTurnEndedRef.current;
     if (role === "assistant") {
@@ -260,6 +271,10 @@ export function useLiveVoiceFlow({
     setTranscripts((prev) => {
       const last = prev[prev.length - 1];
       if (!startsNewTurn && last && last.role === role) {
+        // Ignore exact back-to-back duplicate chunk emissions
+        if (trimmedChunk.length >= 6 && last.text.trim().endsWith(trimmedChunk)) {
+          return prev;
+        }
         const needsJoinSpace =
           last.text.length > 0 &&
           normalizedChunk.length > 0 &&
@@ -268,9 +283,17 @@ export function useLiveVoiceFlow({
         const rawJoined = needsJoinSpace
           ? `${last.text} ${normalizedChunk}`
           : `${last.text}${normalizedChunk}`;
-        return [...prev.slice(0, -1), { ...last, text: fixSpacing(rawJoined) }];
+        const joinedFixed = fixSpacing(rawJoined);
+        lastTranscriptTextRef.current[role] = joinedFixed.trim().toLowerCase();
+        return [...prev.slice(0, -1), { ...last, text: joinedFixed }];
       }
       const freshText = fixSpacing(normalizedChunk.trimStart());
+      const freshNorm = freshText.trim().toLowerCase();
+      // Prevent repeating the exact same complete turn back-to-back from silence/noise
+      if (freshNorm.length >= 10 && freshNorm === lastTranscriptTextRef.current[role]) {
+        return prev;
+      }
+      lastTranscriptTextRef.current[role] = freshNorm;
       return [
         ...prev.slice(-28),
         {
@@ -445,21 +468,40 @@ export function useLiveVoiceFlow({
         const activeWs = wsRef.current;
         if (!activeWs || activeWs.readyState !== WebSocket.OPEN) return;
 
-        const channelData = event.inputBuffer.getChannelData(0);
-
-        // Compute smooth RMS audio level for live visual feedback
         const now = performance.now();
-        if (now - lastLevelTick > 65) {
-          lastLevelTick = now;
-          let sumSq = 0;
-          for (let i = 0; i < channelData.length; i += 4) {
-            sumSq += channelData[i] * channelData[i];
+        // Echo & Feedback Shield: While AI voice is playing out of the speaker (or within 450ms after),
+        // do not feed speaker echo back into Gemini Live.
+        if (aiSpeakingRef.current || now < playbackCooldownUntilRef.current) {
+          if (now - lastLevelTick > 100) {
+            lastLevelTick = now;
+            setMicLevel(0);
           }
-          const rms = Math.sqrt(sumSq / (channelData.length / 4));
-          setMicLevel(Math.min(100, Math.round(rms * 380)));
+          return;
         }
 
-        const pcm16k = downsampleFloat32To16k(channelData, inputCtx.sampleRate);
+        const channelData = event.inputBuffer.getChannelData(0);
+
+        // Compute RMS energy on every frame so background room fan / static noise is gated out cleanly
+        let sumSq = 0;
+        const step = 2;
+        const count = Math.ceil(channelData.length / step);
+        for (let i = 0; i < channelData.length; i += step) {
+          sumSq += channelData[i] * channelData[i];
+        }
+        const rms = Math.sqrt(sumSq / Math.max(1, count));
+
+        // Ambient Noise Gate: RMS below 0.013 is room silence / background hum.
+        // Send pure digital silence so Gemini VAD detects end-of-speech cleanly without hallucinating words from room noise.
+        const isAmbientNoiseOnly = rms < 0.013;
+
+        if (now - lastLevelTick > 65) {
+          lastLevelTick = now;
+          setMicLevel(isAmbientNoiseOnly ? 0 : Math.min(100, Math.round(rms * 380)));
+        }
+
+        const pcm16k = isAmbientNoiseOnly
+          ? new Int16Array(Math.max(1, Math.round(channelData.length * (16000 / inputCtx.sampleRate))))
+          : downsampleFloat32To16k(channelData, inputCtx.sampleRate);
         const base64Audio = int16ToBase64(pcm16k);
         activeWs.send(JSON.stringify({ type: "audio", audio: base64Audio }));
       };
@@ -564,14 +606,22 @@ export function useLiveVoiceFlow({
                   if (
                     isClosingRef.current ||
                     micPausedRef.current ||
+                    aiSpeakingRef.current ||
+                    performance.now() < playbackCooldownUntilRef.current ||
                     demoStartEpochRef.current !== epoch
                   ) {
                     return;
                   }
                   for (let i = ev.resultIndex; i < ev.results.length; i += 1) {
                     if (ev.results[i].isFinal) {
-                      const spoken = ev.results[i][0]?.transcript?.trim();
-                      if (spoken && wsRef.current?.readyState === WebSocket.OPEN) {
+                      const alt = ev.results[i][0] as { transcript: string; confidence?: number };
+                      const spoken = alt?.transcript?.trim();
+                      const confidence = typeof alt?.confidence === "number" ? alt.confidence : 1;
+                      // Ignore low-confidence or single-character ambient noise artifacts
+                      if (!spoken || spoken.length < 2 || (confidence > 0 && confidence < 0.35)) {
+                        continue;
+                      }
+                      if (wsRef.current?.readyState === WebSocket.OPEN) {
                         setMicLevel(72);
                         window.setTimeout(() => setMicLevel(18), 260);
                         wsRef.current.send(JSON.stringify({ type: "text", text: spoken }));
@@ -669,10 +719,13 @@ export function useLiveVoiceFlow({
                 msg.text.trim(),
                 locale,
                 () => {
+                  aiSpeakingRef.current = true;
                   setAiSpeaking(true);
                   if (statusRef.current !== "drafting") setStatus("speaking");
                 },
                 () => {
+                  aiSpeakingRef.current = false;
+                  playbackCooldownUntilRef.current = performance.now() + 450;
                   setAiSpeaking(false);
                   if (!isClosingRef.current && statusRef.current === "speaking") {
                     setStatus(micPausedRef.current ? "paused" : "listening");

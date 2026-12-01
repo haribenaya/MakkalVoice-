@@ -28,7 +28,7 @@ import { getCivicShowcaseStrings } from "../data/civicShowcaseTranslations";
 import { LANGUAGES } from "../data/languages";
 import { getLocalizedDistrictName, getLocalizedStateName } from "../data/localizedLocations";
 import { getNearbyOfficesStrings } from "../data/nearbyOfficesTranslations";
-import type { UiStrings } from "../data/translations";
+import { getUiStrings, type UiStrings } from "../data/translations";
 import { getVoiceFlowStrings } from "../data/voiceFlowTranslations";
 import type {
   LiveIntakePatch,
@@ -126,9 +126,6 @@ export function LiveVoiceFlowModal({
   onFindNearbyOffices,
   onOpenDraftScreen,
 }: LiveVoiceFlowModalProps) {
-  const vf = getVoiceFlowStrings(dashboardLanguage);
-  const cs = getCivicShowcaseStrings(dashboardLanguage);
-  const ns = getNearbyOfficesStrings(dashboardLanguage);
   const transcriptEndRef = useRef<HTMLDivElement | null>(null);
   const [gpsDetecting, setGpsDetecting] = useState(false);
   const [gpsError, setGpsError] = useState<string | null>(null);
@@ -163,6 +160,17 @@ export function LiveVoiceFlowModal({
 
   if (!open) return null;
 
+  const isEnglishOnlyVoice = Boolean(apiKeyMissing || live.voiceEnglishOnly);
+  // Every label, button, status, and category inside the Hands-Free Live Voice modal
+  // immediately adapts to the citizen's detected/selected spoken language!
+  const modalLanguage = isEnglishOnlyVoice
+    ? "English"
+    : (live.detectedSpokenLanguage ?? dashboardLanguage);
+  const mt = live.detectedSpokenLanguage ? getUiStrings(modalLanguage) : t;
+  const vf = getVoiceFlowStrings(modalLanguage);
+  const cs = getCivicShowcaseStrings(modalLanguage);
+  const ns = getNearbyOfficesStrings(modalLanguage);
+
   const detectedLangObj = live.detectedSpokenLanguage
     ? LANGUAGES.find((l) => l.name === live.detectedSpokenLanguage)
     : null;
@@ -172,20 +180,17 @@ export function LiveVoiceFlowModal({
   const locationSummary = [
     form.street.trim(),
     form.town.trim(),
-    effectiveDistrict ? getLocalizedDistrictName(effectiveDistrict, dashboardLanguage) : "",
-    form.state ? getLocalizedStateName(form.state, dashboardLanguage) : "",
+    effectiveDistrict ? getLocalizedDistrictName(effectiveDistrict, modalLanguage) : "",
+    form.state ? getLocalizedStateName(form.state, modalLanguage) : "",
   ]
     .filter(Boolean)
     .join(", ");
 
-  const isEnglishOnlyVoice = Boolean(apiKeyMissing || live.voiceEnglishOnly);
   const hasProblem = form.complaint.trim().length >= 6;
   const hasLocation = Boolean(form.state || effectiveDistrict || form.town.trim());
   const hasContact = form.name.trim().length >= 2 && form.contact.replace(/\D/g, "").length >= 10;
   const hasDraft = Boolean(draftData);
-  const spokenLang = isEnglishOnlyVoice
-    ? "English"
-    : (live.detectedSpokenLanguage ?? dashboardLanguage);
+  const spokenLang = modalLanguage;
 
   const statusText: Record<LiveVoiceStatus, string> = {
     idle: vf.statusConnecting,
@@ -274,6 +279,7 @@ export function LiveVoiceFlowModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="live-voice-studio-title"
+      dir={mt.isRtl ? "rtl" : "ltr"}
       className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
     >
       <div className="w-full max-w-5xl bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden my-auto">
@@ -524,7 +530,7 @@ export function LiveVoiceFlowModal({
                       />
                     </div>
                     <p className="text-xs text-slate-800 truncate">
-                      <strong className="font-semibold">{t.subjectLabel}:</strong>{" "}
+                      <strong className="font-semibold">{mt.subjectLabel}:</strong>{" "}
                       {pendingChannelConfirm.subject}
                     </p>
                     <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -557,7 +563,7 @@ export function LiveVoiceFlowModal({
                       </p>
                     )}
                     <p className="text-xs text-slate-800 truncate">
-                      <strong className="font-semibold">{t.subjectLabel}:</strong>{" "}
+                      <strong className="font-semibold">{mt.subjectLabel}:</strong>{" "}
                       {pendingChannelConfirm.subject}
                     </p>
                     <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -675,7 +681,7 @@ export function LiveVoiceFlowModal({
                       {hasProblem ? (
                         <div className="mt-1 ps-6 space-y-0.5">
                           <p className="text-[11px] font-medium text-blue-800">
-                            {t.categories[form.category] ?? form.category}
+                            {mt.categories[form.category] ?? form.category}
                           </p>
                           <p className="text-xs text-slate-700 line-clamp-2 leading-relaxed">
                             {form.complaint}

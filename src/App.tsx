@@ -1368,6 +1368,8 @@ export default function App() {
           departmentLabel: res.departmentLabel,
           locationLabel: res.locationLabel,
           source: res.source,
+          instruction:
+            "Read out the nearest department office name, full street address, distance in km, and helpline/phone number clearly and accurately in the citizen's spoken language. Then ask if they would also like you to open Gmail or Official WhatsApp to send the complaint.",
           offices: res.offices.slice(0, 3).map((office) => ({
             name: office.name,
             address: office.address,
@@ -1469,6 +1471,7 @@ export default function App() {
           "",
         whyThisPortal: generated.whyThisPortal,
         draftPreview: generated.draft.slice(0, 700),
+        instruction: `Warmly inform the citizen in pure ${spokenLanguage || latestForm.language} that their official complaint draft is ready, and state the matched portal (${resolvedGuidance.primary.name})${resolvedGuidance.primary.helpline ? ` and helpline (${resolvedGuidance.primary.helpline})` : ""}. Immediately ask them in ${spokenLanguage || latestForm.language}: "Do you also want to visit the department office in person and hear the nearest office address near your location, or should I open Gmail / WhatsApp / download PDF for you?" If they say Yes to the office address, call find_nearby_offices immediately and read out the exact address.`,
       };
     },
     [showLiveToast, t.emergency112Note, t.verificationDisclaimer, vf.toastDraftReady],
@@ -1586,8 +1589,8 @@ export default function App() {
           recipientEmail: targetEmail,
           subject: payload.subject,
           instruction: targetEmail
-            ? `Tell the citizen the official email (${targetEmail}) and subject are ready, and ask explicit permission to open Gmail with To, Subject, and Letter pre-filled so they can just tap Send.`
-            : "Tell the citizen the subject and letter are ready for Gmail, and invite them to say or type the recipient email ID and confirm to open Gmail.",
+            ? `Tell the citizen the official email (${targetEmail}) and subject are ready, and ask them to confirm by VOICE ('Say Yes or Allow to open Gmail automatically'). NEVER ask them to touch or click any button! As soon as they say Yes or Allow, call open_gmail_compose immediately.`
+            : "Tell the citizen the subject and letter are ready for Gmail, and invite them to say the recipient email ID or say Yes/Allow by voice to open Gmail automatically.",
         };
       }
 
@@ -1600,6 +1603,8 @@ export default function App() {
         const mailBody = pending?.body || draftText;
         const url = buildGmailComposeUrl(targetEmail, mailSubject, mailBody);
         openExternalUrlSafely(url);
+        setPendingChannelConfirm(null);
+        pendingChannelConfirmRef.current = null;
         handleSaveToTracker();
         showLiveToast(cs.toastGmailOpened);
         return {
@@ -1607,7 +1612,7 @@ export default function App() {
           openedGmail: true,
           recipientEmail: targetEmail,
           message:
-            "Opened Gmail with To, Subject, and the full complaint letter pre-filled. The citizen can verify the email ID and tap Send.",
+            "Opened Gmail automatically with To, Subject, and the full complaint letter pre-filled.",
         };
       }
 
@@ -1627,8 +1632,8 @@ export default function App() {
           awaitingPermission: true,
           officialWhatsApp: payload.toWhatsAppDisplay || payload.toWhatsApp,
           instruction: payload.toWhatsApp
-            ? `Tell the citizen the verified official WhatsApp number (${payload.toWhatsAppDisplay || payload.toWhatsApp}) is ready with the full complaint message, and ask explicit permission to open WhatsApp.`
-            : "Ask explicit permission to open WhatsApp with the full complaint message pre-filled.",
+            ? `Tell the citizen the verified official WhatsApp number (${payload.toWhatsAppDisplay || payload.toWhatsApp}) is ready with the full complaint message, and ask them to confirm by VOICE ('Say Yes or Allow to open WhatsApp automatically'). NEVER tell them to press a button! As soon as they say Yes or Allow, call open_whatsapp_compose immediately.`
+            : "Ask the citizen to say Yes or Allow by voice to open WhatsApp automatically with the full complaint message pre-filled.",
         };
       }
 
@@ -1637,6 +1642,8 @@ export default function App() {
         const targetWa = pending?.toWhatsApp || guidance.primary.officialWhatsApp || "";
         const waSubject = pending?.subject || subject || "Public Grievance Complaint";
         const waBody = pending?.body || draftText;
+        setPendingChannelConfirm(null);
+        pendingChannelConfirmRef.current = null;
         if (targetWa) {
           openExternalUrlSafely(buildOfficialWhatsAppUrl(targetWa, waSubject, waBody));
           handleSaveToTracker();
@@ -1645,7 +1652,7 @@ export default function App() {
             success: true,
             openedWhatsApp: true,
             officialWhatsApp: guidance.primary.officialWhatsAppDisplay ?? targetWa,
-            message: "Opened Official WhatsApp with the complaint message ready to tap Send.",
+            message: "Opened Official WhatsApp automatically with the complaint message ready.",
           };
         }
         await shareOfficialLetterPdf({

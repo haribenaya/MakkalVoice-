@@ -151,17 +151,17 @@ const PACK_EN: LocalizedPromptPack = {
   gpsDeniedFallback: "No problem. Please tell me your State, District, and area.",
   askProblem: "Please describe the civic, consumer, or government service problem you are facing.",
   draftReady: (portal, extra) =>
-    `Your formal official draft is ready and matched to ${portal}, with nearby responsible department offices shown below it.${extra} You can also say "Download PDF", "Save to tracker", "Nearby office", or "Print".`,
-  gmailPrompt: "I have prepared the Gmail draft on screen with subject and letter. Please say 'Yes, open Gmail' to confirm opening Gmail.",
-  gmailOpening: "Opening Gmail with your subject and complaint letter filled in. Please verify the recipient and tap Send.",
-  whatsappPrompt: "I have prepared the WhatsApp complaint preview. Say 'Yes, open WhatsApp' to proceed.",
-  whatsappOpening: "Opening Official WhatsApp with your complaint pre-filled.",
+    `Your formal official draft is ready and matched to ${portal}.${extra} Do you also need to visit the department office in person and hear the nearest office address near your location, or should I open Gmail, WhatsApp, or download the PDF for you?`,
+  gmailPrompt: "I have prepared the Gmail draft on screen with subject and letter. Say 'Yes' or 'Allow' by voice and I will open Gmail automatically.",
+  gmailOpening: "Opening Gmail automatically with your subject and complaint letter filled in.",
+  whatsappPrompt: "I have prepared the WhatsApp complaint preview. Say 'Yes' or 'Allow' by voice and I will open WhatsApp automatically.",
+  whatsappOpening: "Opening Official WhatsApp automatically with your complaint pre-filled.",
   pdfDownloading: "Downloading your formal complaint as an A4 PDF.",
   printOpening: "Opening print view for your complaint letter.",
   savedTracker: "Saved your complaint to My Saved Complaints tracker.",
   farewell: "Thank you for using MakkalVoice. Have a good day!",
   nearestOffice: (name, dist, addr) =>
-    `The nearest relevant office is ${name}${dist} at ${addr}. You can open directions right from the draft screen.`,
+    `The nearest relevant department office is ${name}${dist}, located at ${addr}. You can also say "Open Gmail", "Open WhatsApp", or "Download PDF".`,
 };
 
 const PACKS: Record<string, LocalizedPromptPack> = {
@@ -182,17 +182,17 @@ const PACKS: Record<string, LocalizedPromptPack> = {
     gpsDeniedFallback: "பரவாயில்லை. உங்கள் மாநிலம், மாவட்டம் மற்றும் பகுதியைச் சொல்லுங்கள்.",
     askProblem: "தயவுசெய்து உங்கள் பிரச்சனையைப் பற்றித் தெளிவாகச் சொல்லுங்கள்.",
     draftReady: (portal, extra) =>
-      `உங்கள் அதிகாரப்பூர்வ புகார் கடிதம் தயாராகி, ${portal} இணையதளத்துடன் இணைக்கப்பட்டுள்ளது. அருகிலுள்ள துறை அலுவலகங்களும் கீழே காட்டப்பட்டுள்ளன.${extra} மேலும் "PDF பதிவிறக்கு", "அருகிலுள்ள அலுவலகம்" அல்லது "சேமி" எனக் கூறலாம்.`,
-    gmailPrompt: "மின்னஞ்சல் கடிதம் திரையில் தயாராக உள்ளது. திறக்க 'ஆமாம்' என்று உறுதிப்படுத்தவும்.",
-    gmailOpening: "உங்கள் புகார் கடிதத்துடன் மின்னஞ்சல் திறக்கப்படுகிறது.",
-    whatsappPrompt: "அதிகாரப்பூர்வ வாட்ஸ்அப் செய்தி தயாராக உள்ளது. அனுப்ப 'ஆமாம்' என்று சொல்லுங்கள்.",
-    whatsappOpening: "உங்கள் புகார் செய்தியுடன் வாட்ஸ்அப் திறக்கப்படுகிறது.",
+      `உங்கள் அதிகாரப்பூர்வ புகார் கடிதம் தயாராகி, ${portal} இணையதளத்துடன் இணைக்கப்பட்டுள்ளது.${extra} நீங்கள் நேரில் அரசு அலுவலகத்திற்குச் செல்ல விரும்புகிறீர்களா? உங்கள் இருப்பிடத்திற்கு அருகிலுள்ள துறை அலுவலகத்தின் முகவரியைச் சொல்லட்டுமா, அல்லது மின்னஞ்சல், வாட்ஸ்அப் அல்லது PDF திறக்கட்டுமா?`,
+    gmailPrompt: "மின்னஞ்சல் கடிதம் தயாராக உள்ளது. தானாகவே திறக்க குரல் மூலம் 'ஆமாம்' அல்லது 'அனுமதி' என்று சொல்லுங்கள்.",
+    gmailOpening: "உங்கள் புகார் கடிதத்துடன் மின்னஞ்சல் தானாகவே திறக்கப்படுகிறது.",
+    whatsappPrompt: "அதிகாரப்பூர்வ வாட்ஸ்அப் செய்தி தயாராக உள்ளது. தானாகவே திறக்க 'ஆமாம்' என்று சொல்லுங்கள்.",
+    whatsappOpening: "உங்கள் புகார் செய்தியுடன் வாட்ஸ்அப் தானாகவே திறக்கப்படுகிறது.",
     pdfDownloading: "உங்கள் புகார் கடிதம் PDF கோப்பாகப் பதிவிறக்கப்படுகிறது.",
     printOpening: "உங்கள் கடிதத்தை அச்சிடும் திரை திறக்கப்படுகிறது.",
     savedTracker: "உங்கள் புகார் கண்காணிப்புப் பட்டியலில் சேமிக்கப்பட்டது.",
     farewell: "மக்கள் வாய்ஸ் பயன்படுத்தியதற்கு நன்றி. வணக்கம்!",
     nearestOffice: (name, dist, addr) =>
-      `அருகிலுள்ள துறை அலுவலகம்: ${name}${dist}, முகவரி: ${addr}. வழிகாட்டியைத் திரையில் திறக்கலாம்.`,
+      `உங்கள் இருப்பிடத்திற்கு அருகிலுள்ள துறை அலுவலகம்: ${name}${dist}, முகவரி: ${addr}.`,
   },
   Hindi: {
     askLocation: "कृपया बताएं यह समस्या किस इलाके, गली या ज़िले में हो रही है?",
@@ -210,17 +210,17 @@ const PACKS: Record<string, LocalizedPromptPack> = {
     gpsDeniedFallback: "कोई बात नहीं। कृपया अपना राज्य, ज़िला और इलाका बताइए।",
     askProblem: "कृपया अपनी समस्या के बारे में विस्तार से बताइए।",
     draftReady: (portal, extra) =>
-      `आपका आधिकारिक शिकायत पत्र तैयार हो गया है और ${portal} पोर्टल से जुड़ गया है। नजदीकी सरकारी कार्यालय भी नीचे दिखाए गए हैं।${extra} आप "PDF डाउनलोड", "सेव करें" या "प्रिंट" भी बोल सकते हैं।`,
-    gmailPrompt: "ईमेल का ड्राफ्ट स्क्रीन पर तैयार है। खोलने के लिए कृपया 'हाँ' बोलकर अनुमति दें।",
-    gmailOpening: "आपके पत्र के साथ ईमेल खोला जा रहा है।",
-    whatsappPrompt: "आधिकारिक व्हाट्सएप संदेश तैयार है। आगे बढ़ने के लिए 'हाँ' कहें।",
+      `आपका आधिकारिक शिकायत पत्र तैयार हो गया है और ${portal} पोर्टल से जुड़ गया है।${extra} क्या आप सीधे सरकारी कार्यालय जाना चाहते हैं और अपने स्थान के नजदीकी कार्यालय का पता जानना चाहते हैं, या मैं Gmail / WhatsApp खोलूँ?`,
+    gmailPrompt: "ईमेल का ड्राफ्ट तैयार है। अपने-आप खोलने के लिए कृपया 'हाँ' या 'अनुमति' बोलें।",
+    gmailOpening: "आपके पत्र के साथ Gmail अपने-आप खोला जा रहा है।",
+    whatsappPrompt: "आधिकारिक व्हाट्सएप संदेश तैयार है। अपने-आप खोलने के लिए 'हाँ' कहें।",
     whatsappOpening: "आपकी शिकायत के साथ व्हाट्सएप खोला जा रहा है।",
     pdfDownloading: "आपका आधिकारिक शिकायत पत्र PDF के रूप में डाउनलोड हो रहा है।",
     printOpening: "आपके पत्र का प्रिंट व्यू खोला जा रहा है।",
     savedTracker: "आपकी शिकायत ट्रैकर में सेव कर ली गई है।",
     farewell: "मक्कल वॉइस का उपयोग करने के लिए धन्यवाद। नमस्ते!",
     nearestOffice: (name, dist, addr) =>
-      `नजदीकी संबंधित कार्यालय ${name}${dist} है, पता: ${addr}। आप ड्राफ्ट स्क्रीन से रास्ता देख सकते हैं।`,
+      `आपके स्थान के सबसे नजदीकी संबंधित कार्यालय ${name}${dist} है, पता: ${addr}।`,
   },
   Telugu: {
     askLocation: "ఈ సమస్య ఏ ప్రాంతం, వీధి లేదా జిల్లాలో జరుగుతుందో దయచేసి చెప్పండి?",
@@ -238,7 +238,7 @@ const PACKS: Record<string, LocalizedPromptPack> = {
     gpsDeniedFallback: "పర్వాలేదు. దయచేసి మీ రాష్ట్రం, జిల్లా మరియు ప్రాంతం చెప్పండి.",
     askProblem: "దయచేసి మీ సమస్యను స్పష్టంగా వివరించండి.",
     draftReady: (portal, extra) =>
-      `మీ అధికారిక ఫిర్యాదు లేఖ సిద్ధంగా ఉంది మరియు ${portal} పోర్టల్‌కు జతచేయబడింది.${extra}`,
+      `మీ అధికారిక ఫిర్యాదు లేఖ సిద్ధంగా ఉంది మరియు ${portal} పోర్టల్‌కు జతచేయబడింది.${extra} మీరు నేరుగా ప్రభుత్వ కార్యాలయానికి వెళ్లాలనుకుంటున్నారా? మీ సమీప కార్యాలయ చిరునామా చెప్పమంటారా, లేదా జీమెయిల్ తెరవమంటారా?`,
     gmailPrompt: "జీమెయిల్ డ్రాఫ్ట్ సిద్ధంగా ఉంది. తెరవడానికి దయచేసి 'అవును' అని చెప్పండి.",
     gmailOpening: "మీ లేఖతో జీమెయిల్ తెరవబడుతోంది.",
     whatsappPrompt: "వాట్సాప్ సందేశం సిద్ధంగా ఉంది. కొనసాగడానికి 'అవును' అని చెప్పండి.",
@@ -265,7 +265,7 @@ const PACKS: Record<string, LocalizedPromptPack> = {
     gpsDeniedFallback: "ತೊಂದರೆಯಿಲ್ಲ. ದಯವಿಟ್ಟು ನಿಮ್ಮ ರಾಜ್ಯ, ಜಿಲ್ಲೆ ಮತ್ತು ಪ್ರದೇಶವನ್ನು ಹೇಳಿ.",
     askProblem: "ದಯವಿಟ್ಟು ನಿಮ್ಮ ಸಮಸ್ಯೆಯನ್ನು ವಿವರವಾಗಿ ಹೇಳಿ.",
     draftReady: (portal, extra) =>
-      `ನಿಮ್ಮ ಅಧಿಕೃತ ದೂರು ಪತ್ರ ಸಿದ್ಧವಾಗಿದೆ ಮತ್ತು ${portal} ಗೆ ಹೊಂದಿಸಲಾಗಿದೆ.${extra}`,
+      `ನಿಮ್ಮ ಅಧಿಕೃತ ದೂರು ಪತ್ರ ಸಿದ್ಧವಾಗಿದೆ ಮತ್ತು ${portal} ಗೆ ಹೊಂದಿಸಲಾಗಿದೆ.${extra} ನೀವು ನೇರವಾಗಿ ಸರ್ಕಾರಿ ಕಚೇರಿಗೆ ಭೇಟಿ ನೀಡಲು ಬಯಸುತ್ತೀರಾ? ಹತ್ತಿರದ ಕಚೇರಿ ವಿಳಾಸವನ್ನು ಹೇಳಲೇ, ಅಥವಾ ಜಿಮೇಲ್ ತೆರೆಯಲೇ?`,
     gmailPrompt: "ಜಿಮೇಲ್ ಕರಡು ಸಿದ್ಧವಾಗಿದೆ. ತೆರೆಯಲು 'ಹೌದು' ಎಂದು ಹೇಳಿ.",
     gmailOpening: "ನಿಮ್ಮ ದೂರು ಪತ್ರದೊಂದಿಗೆ ಜಿಮೇಲ್ ತೆರೆಯಲಾಗುತ್ತಿದೆ.",
     whatsappPrompt: "ವಾಟ್ಸಾಪ್ ಸಂದೇಶ ಸಿದ್ಧವಾಗಿದೆ. ತೆರೆಯಲು 'ಹೌದು' ಎಂದು ಹೇಳಿ.",
@@ -292,7 +292,7 @@ const PACKS: Record<string, LocalizedPromptPack> = {
     gpsDeniedFallback: "കുഴപ്പമില്ല. നിങ്ങളുടെ സംസ്ഥാനം, ജില്ല, പ്രദേശം എന്നിവ പറയുക.",
     askProblem: "ദയവായി നിങ്ങളുടെ പ്രശ്നം വ്യക്തമായി പറയുക.",
     draftReady: (portal, extra) =>
-      `നിങ്ങളുടെ ഔദ്യോഗിക പരാതി തയ്യാറായി, ${portal} പോർട്ടലുമായി ബന്ധിപ്പിച്ചിരിക്കുന്നു.${extra}`,
+      `നിങ്ങളുടെ ഔദ്യോഗിക പരാതി തയ്യാറായി, ${portal} പോർട്ടലുമായി ബന്ധിപ്പിച്ചിരിക്കുന്നു.${extra} നിങ്ങൾ നേരിട്ട് ഓഫീസിൽ പോകാൻ ആഗ്രഹിക്കുന്നുണ്ടോ? ഏറ്റവും അടുത്തുള്ള ഓഫീസ് വിലാസം പറയട്ടെ, അതോ ജിമെയിൽ തുറക്കട്ടെ?`,
     gmailPrompt: "ജിമെയിൽ സന്ദേശം തയ്യാറാണ്. തുറക്കാൻ 'അതെ' എന്ന് പറയുക.",
     gmailOpening: "നിങ്ങളുടെ കത്തുമായി ജിമെയിൽ തുറക്കുന്നു.",
     whatsappPrompt: "വാട്ട്‌സ്ആപ്പ് സന്ദേശം തയ്യാറാണ്. തുറക്കാൻ 'അതെ' എന്ന് പറയുക.",
@@ -319,7 +319,7 @@ const PACKS: Record<string, LocalizedPromptPack> = {
     gpsDeniedFallback: "কোনো সমস্যা নেই। আপনার রাজ্য, জেলা এবং এলাকার নাম বলুন।",
     askProblem: "দয়া করে আপনার সমস্যাটি বিস্তারিতভাবে বলুন।",
     draftReady: (portal, extra) =>
-      `আপনার আনুষ্ঠানিক অভিযোগপত্র তৈরি হয়েছে এবং ${portal}-এর সাথে যুক্ত করা হয়েছে।${extra}`,
+      `আপনার আনুষ্ঠানিক অভিযোগপত্র তৈরি হয়েছে এবং ${portal}-এর সাথে যুক্ত করা হয়েছে।${extra} আপনি কি সরাসরি দপ্তরে যেতে চান এবং নিকটস্থ অফিসের ঠিকানা জানতে চান, নাকি আমি Gmail খুলব?`,
     gmailPrompt: "ইমেল খসড়া তৈরি আছে। খুলতে চাইলে 'হ্যাঁ' বলুন।",
     gmailOpening: "আপনার চিঠিসহ Gmail খোলা হচ্ছে।",
     whatsappPrompt: "হোয়াটসঅ্যাপ বার্তা তৈরি আছে। খুলতে 'হ্যাঁ' বলুন।",
@@ -346,7 +346,7 @@ const PACKS: Record<string, LocalizedPromptPack> = {
     gpsDeniedFallback: "हरकत नाही. कृपया तुमचे राज्य, जिल्हा आणि भाग सांगा.",
     askProblem: "कृपया तुमची समस्या सविस्तर सांगा.",
     draftReady: (portal, extra) =>
-      `तुमचे अधिकृत तक्रार पत्र तयार आहे आणि ${portal} पोर्टलशी जोडले आहे.${extra}`,
+      `तुमचे अधिकृत तक्रार पत्र तयार आहे आणि ${portal} पोर्टलशी जोडले आहे.${extra} तुम्हाला थेट सरकारी कार्यालयात जायचे आहे का आणि जवळच्या कार्यालयाचा पत्ता हवा आहे का, की मी Gmail उघडू?`,
     gmailPrompt: "ईमेल मसुदा तयार आहे. उघडण्यासाठी 'हो' म्हणा.",
     gmailOpening: "तुमच्या पत्रासह Gmail उघडत आहे.",
     whatsappPrompt: "व्हॉट्सॲप संदेश तयार आहे. पुढे जाण्यासाठी 'हो' म्हणा.",
@@ -373,7 +373,7 @@ const PACKS: Record<string, LocalizedPromptPack> = {
     gpsDeniedFallback: "વાંધો નહીં. તમારું રાજ્ય, જિલ્લો અને વિસ્તાર જણાવો.",
     askProblem: "કૃપા કરીને તમારી સમસ્યા વિગતવાર જણાવો.",
     draftReady: (portal, extra) =>
-      `તમારો સત્તાવાર ફરિયાદ પત્ર તૈયાર છે અને ${portal} સાથે જોડાયેલ છે.${extra}`,
+      `તમારો સત્તાવાર ફરિયાદ પત્ર તૈયાર છે અને ${portal} સાથે જોડાયેલ છે.${extra} શું તમારે સીધા સરકારી કચેરીએ જવું છે અને નજીકની કચેરીનું સરનામું જાણવું છે, કે હું Gmail ખોલું?`,
     gmailPrompt: "ઈમેઈલ ડ્રાફ્ટ તૈયાર છે. ખોલવા માટે 'હા' કહો.",
     gmailOpening: "તમારા પત્ર સાથે Gmail ખૂલી રહ્યું છે.",
     whatsappPrompt: "વોટ્સએપ સંદેશ તૈયાર છે. ખોલવા માટે 'હા' કહો.",
@@ -400,7 +400,7 @@ const PACKS: Record<string, LocalizedPromptPack> = {
     gpsDeniedFallback: "ਕੋਈ ਗੱਲ ਨਹੀਂ। ਆਪਣਾ ਰਾਜ, ਜ਼ਿਲ੍ਹਾ ਅਤੇ ਇਲਾਕਾ ਦੱਸੋ।",
     askProblem: "ਕਿਰਪਾ ਕਰਕੇ ਆਪਣੀ ਸਮੱਸਿਆ ਵਿਸਥਾਰ ਨਾਲ ਦੱਸੋ।",
     draftReady: (portal, extra) =>
-      `ਤੁਹਾਡਾ ਅਧਿਕਾਰਤ ਸ਼ਿਕਾਇਤ ਪੱਤਰ ਤਿਆਰ ਹੈ ਅਤੇ ${portal} ਨਾਲ ਜੁੜਿਆ ਹੋਇਆ ਹੈ।${extra}`,
+      `ਤੁਹਾਡਾ ਅਧਿਕਾਰਤ ਸ਼ਿਕਾਇਤ ਪੱਤਰ ਤਿਆਰ ਹੈ ਅਤੇ ${portal} ਨਾਲ ਜੁੜਿਆ ਹੋਇਆ ਹੈ।${extra} ਕੀ ਤੁਸੀਂ ਸਿੱਧੇ ਦਫ਼ਤਰ ਜਾਣਾ ਚਾਹੁੰਦੇ ਹੋ ਅਤੇ ਨੇੜਲੇ ਦਫ਼ਤਰ ਦਾ ਪਤਾ ਜਾਣਨਾ ਚਾਹੁੰਦੇ ਹੋ, ਜਾਂ ਮੈਂ Gmail ਖੋਲ੍ਹਾਂ?`,
     gmailPrompt: "ਈਮੇਲ ਖਰੜਾ ਤਿਆਰ ਹੈ। ਖੋਲ੍ਹਣ ਲਈ 'ਹਾਂ' ਕਹੋ।",
     gmailOpening: "ਤੁਹਾਡੇ ਪੱਤਰ ਨਾਲ Gmail ਖੁੱਲ੍ਹ ਰਿਹਾ ਹੈ।",
     whatsappPrompt: "ਵਟਸਐਪ ਸੁਨੇਹਾ ਤਿਆਰ ਹੈ। ਖੋਲ੍ਹਣ ਲਈ 'ਹਾਂ' ਕਹੋ।",
@@ -427,7 +427,7 @@ const PACKS: Record<string, LocalizedPromptPack> = {
     gpsDeniedFallback: "ଅସୁବିଧା ନାହିଁ। ଆପଣଙ୍କ ରାଜ୍ୟ, ଜିଲ୍ଲା ଓ ଅଞ୍ଚଳ କୁହନ୍ତୁ।",
     askProblem: "ଦୟାକରି ଆପଣଙ୍କ ସମସ୍ୟା ବିସ୍ତୃତ ଭାବେ କୁହନ୍ତୁ।",
     draftReady: (portal, extra) =>
-      `ଆପଣଙ୍କ ସରକାରୀ ଅଭିଯୋଗ ପତ୍ର ପ୍ରସ୍ତୁତ ହୋଇ ${portal} ସହ ଯୋଡ଼ାଯାଇଛି।${extra}`,
+      `ଆପଣଙ୍କ ସରକାରୀ ଅଭିଯୋଗ ପତ୍ର ପ୍ରସ୍ତୁତ ହୋଇ ${portal} ସହ ଯୋଡ଼ାଯାଇଛି।${extra} ଆପଣ ସିଧାସଳଖ କାର୍ଯ୍ୟାଳୟକୁ ଯିବାକୁ ଚାହୁଁଛନ୍ତି କି ଏବଂ ନିକଟସ୍ଥ କାର୍ଯ୍ୟାଳୟର ଠିକଣା ଜାଣିବାକୁ ଚାହୁଁଛନ୍ତି କି?`,
     gmailPrompt: "ଇମେଲ୍ ପ୍ରସ୍ତୁତ ଅଛି। ଖୋଲିବାକୁ 'ହଁ' କୁହନ୍ତୁ।",
     gmailOpening: "ଆପଣଙ୍କ ପତ୍ର ସହ Gmail ଖୋଲୁଛି।",
     whatsappPrompt: "ହ୍ୱାଟସ୍ଆପ୍ ବାର୍ତ୍ତା ପ୍ରସ୍ତୁତ ଅଛି। ଖୋଲିବାକୁ 'ହଁ' କୁହନ୍ତୁ।",
@@ -454,7 +454,7 @@ const PACKS: Record<string, LocalizedPromptPack> = {
     gpsDeniedFallback: "একো কথা নাই। আপোনাৰ ৰাজ্য, জিলা আৰু অঞ্চল কওক।",
     askProblem: "অনুগ্ৰহ কৰি আপোনাৰ সমস্যাটো স্পষ্টকৈ কওক।",
     draftReady: (portal, extra) =>
-      `আপোনাৰ চৰকাৰী অভিযোগ পত্ৰ প্ৰস্তুত হৈছে আৰু ${portal}-ৰ সৈতে সংযুক্ত হৈছে।${extra}`,
+      `আপোনাৰ চৰকাৰী অভিযোগ পত্ৰ প্ৰস্তুত হৈছে আৰু ${portal}-ৰ সৈতে সংযুক্ত হৈছে।${extra} আপুনি পোনপটীয়াকৈ কাৰ্যালয়লৈ যাব বিচাৰে নেকি আৰু ওচৰৰ কাৰ্যালয়ৰ ঠিকনা জানিব বিচাৰে নেকি?`,
     gmailPrompt: "ইমেইল খচৰা প্ৰস্তুত। খুলিবলৈ 'হয়' কওক।",
     gmailOpening: "আপোনাৰ পত্ৰৰ সৈতে Gmail খোলা হৈছে।",
     whatsappPrompt: "হোৱাটছএপ বাৰ্তা প্ৰস্তুত। খুলিবলৈ 'হয়' কওক।",
@@ -481,7 +481,7 @@ const PACKS: Record<string, LocalizedPromptPack> = {
     gpsDeniedFallback: "کوئی بات نہیں۔ براہِ کرم اپنی ریاست، ضلع اور علاقہ بتائیں۔",
     askProblem: "براہِ کرم اپنا مسئلہ تفصیل سے بیان فرمائیں۔",
     draftReady: (portal, extra) =>
-      `آپ کی سرکاری شکایت تیار ہے اور ${portal} پورٹل سے منسلک ہو چکی ہے۔${extra}`,
+      `آپ کی سرکاری شکایت تیار ہے اور ${portal} پورٹل سے منسلک ہو چکی ہے۔${extra} کیا آپ براہِ راست سرکاری دفتر جانا چاہتے ہیں اور قریبی دفتر کا پتہ جاننا چاہتے ہیں، یا میں Gmail کھولوں؟`,
     gmailPrompt: "ای میل مسودہ تیار ہے۔ کھولنے کے لیے براہِ کرم 'ہاں' کہیں۔",
     gmailOpening: "آپ کے خط کے ساتھ Gmail کھولا جا رہا ہے۔",
     whatsappPrompt: "واٹس ایپ پیغام تیار ہے۔ کھولنے کے لیے 'ہاں' کہیں۔",
@@ -1224,6 +1224,7 @@ export function attachDemoLiveVoiceSession(
   let askedDuration = false;
   let durationAnswered = false;
   let pendingChannel: "gmail" | "whatsapp" | null = null;
+  let awaitingOfficeInquiry = false;
   let gpsConsentStage: "idle" | "asked" | "resolved_awaiting_confirm" | "confirmed" | "declined" = "idle";
   let draftCreated = false;
   let callCounter = 1;
@@ -1352,7 +1353,12 @@ export function attachDemoLiveVoiceSession(
 
         if (msg.response.success && !draftCreated && typeof msg.response.portalName === "string") {
           draftCreated = true;
+          awaitingOfficeInquiry = true;
           const portalName = msg.response.portalName;
+          const portalHelpline =
+            typeof msg.response.portalHelpline === "string" && msg.response.portalHelpline.trim()
+              ? ` (${msg.response.portalHelpline.trim()})`
+              : "";
           const officialEmail = typeof msg.response.officialEmail === "string" ? msg.response.officialEmail : "";
           const officialWa = typeof msg.response.officialWhatsApp === "string" ? msg.response.officialWhatsApp : "";
           let extra = "";
@@ -1362,7 +1368,7 @@ export function attachDemoLiveVoiceSession(
           if (officialWa) {
             extra += ` WhatsApp ready.`;
           }
-          sendReply(pack.draftReady(portalName, extra));
+          sendReply(pack.draftReady(`${portalName}${portalHelpline}`, extra));
         }
         return;
       }
@@ -1426,9 +1432,10 @@ export function attachDemoLiveVoiceSession(
       }
 
       if (
-        /\b(nearby office|department office|nearest office|where is the office)\b/i.test(lower) ||
-        /(அலுவலகம்|कार्यालय|ऑफिस|కార్యాలయం)/.test(text)
+        /\b(nearby office|department office|nearest office|where is the office|office address|visit office|go to office)\b/i.test(lower) ||
+        /(அலுவலகம்|முகவரி|कार्यालय|ऑफिस|पता|కార్యాలయం|చిరునామా|ಕಚೇರಿ|ഓഫീസ്|অফিস)/.test(text)
       ) {
+        awaitingOfficeInquiry = false;
         safeSendWs(clientWs, {
           type: "voice_command",
           callId: `demo-${callCounter++}`,
@@ -1439,11 +1446,31 @@ export function attachDemoLiveVoiceSession(
       }
 
       const affirmative =
-        /\b(yes|yeah|yep|allow|ok|okay|sure|correct|right|sari|aama|aamam|haan|han|ji|avunu|houdu|athe)\b/i.test(lower) ||
-        /(ஆமாம்|சரி|ஆம்|हाँ|जी|सही|అవును|ಹೌದು|അതെ|হ্যাঁ|हो|હા|ਹਾਂ|ହଁ|হয়|ہاں)/.test(text);
+        /\b(yes|yeah|yep|allow|open|ok|okay|sure|correct|right|proceed|confirm|sari|aama|aamam|haan|han|ji|avunu|houdu|athe)\b/i.test(lower) ||
+        /(ஆமாம்|சரி|ஆம்|அனுமதி|திற|हाँ|जी|सही|अनुमति|खोलें|అవును|ಹೌದು|അതെ|হ্যাঁ|हो|હા|ਹਾਂ|ହଁ|হয়|ہاں)/.test(text);
       const negative =
         /\b(no|nope|deny|decline|manual|wrong|illa|illai|nahi|nahin|kadu)\b/i.test(lower) ||
         /(இல்லை|வேண்டாம்|नहीं|ना|కాదు|ಇಲ್ಲ|ഇല്ല|না|नाही|નહીં|ਨਹੀਂ|ନା|নাই|نہیں)/.test(text);
+
+      // If we just asked whether the citizen wants the nearest office address after drafting and they answered Yes
+      if (
+        awaitingOfficeInquiry &&
+        !pendingChannel &&
+        affirmative &&
+        !/\b(gmail|email|mail|whatsapp|pdf|print|save)\b/i.test(lower)
+      ) {
+        awaitingOfficeInquiry = false;
+        safeSendWs(clientWs, {
+          type: "voice_command",
+          callId: `demo-${callCounter++}`,
+          name: "find_nearby_offices",
+          args: {},
+        });
+        return;
+      }
+      if (awaitingOfficeInquiry && negative) {
+        awaitingOfficeInquiry = false;
+      }
 
       if (gpsConsentStage === "asked") {
         if (affirmative) {
@@ -1499,8 +1526,25 @@ export function attachDemoLiveVoiceSession(
         return;
       }
 
-      if (/\b(gmail|email|mail)\b/i.test(lower) || /(மின்னஞ்சல்|ईमेल)/.test(text)) {
+      if (/\b(gmail|email|mail)\b/i.test(lower) || /(மின்னஞ்சல்|ईमेल|జీమెయిల్|ಜಿಮೇಲ್|ജിമെയിൽ)/.test(text)) {
         const emailMatch = text.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
+        const directOpen =
+          /\b(open|allow|send|yes|launch)\b/i.test(lower) ||
+          /(திற|அனுப்பு|ஆமாம்|அனுமதி|खोलो|खोलें|भेजो|हाँ|తెరువు|ತೆರೆ|തുറക്കുക)/.test(text);
+        if (directOpen) {
+          pendingChannel = null;
+          safeSendWs(clientWs, {
+            type: "voice_command",
+            callId: `demo-${callCounter++}`,
+            name: "execute_voice_action",
+            args: {
+              action: "open_gmail_compose",
+              ...(emailMatch ? { recipientEmail: emailMatch[0] } : {}),
+            },
+          });
+          sendReply(activePack.gmailOpening);
+          return;
+        }
         pendingChannel = "gmail";
         safeSendWs(clientWs, {
           type: "voice_command",
@@ -1515,7 +1559,21 @@ export function attachDemoLiveVoiceSession(
         return;
       }
 
-      if (/\bwhatsapp\b/i.test(lower) || /(வாட்ஸ்அப்|व्हाट्सएप)/.test(text)) {
+      if (/\bwhatsapp\b/i.test(lower) || /(வாட்ஸ்அப்|व्हाट्सएप|వాట్సాప్|ವಾಟ್ಸಾಪ್|വാട്ട്‌സ്ആപ്പ്)/.test(text)) {
+        const directOpen =
+          /\b(open|allow|send|yes|launch)\b/i.test(lower) ||
+          /(திற|அனுப்பு|ஆமாம்|அனுமதி|खोलो|खोलें|भेजो|हाँ|తెరువు|ತೆರೆ|തുറക്കുക)/.test(text);
+        if (directOpen) {
+          pendingChannel = null;
+          safeSendWs(clientWs, {
+            type: "voice_command",
+            callId: `demo-${callCounter++}`,
+            name: "execute_voice_action",
+            args: { action: "open_whatsapp_compose" },
+          });
+          sendReply(activePack.whatsappOpening);
+          return;
+        }
         pendingChannel = "whatsapp";
         safeSendWs(clientWs, {
           type: "voice_command",
